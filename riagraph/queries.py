@@ -37,11 +37,22 @@ def as_of(con):
     return r[0] if r else None
 
 
-def describe_tables(con):
+_TYPES = {"VARCHAR": "text", "DATE": "date", "BOOLEAN": "bool", "TIMESTAMP": "date"}
+
+
+def _short_type(t):
+    return _TYPES.get(t, "num" if t.split("(")[0] in {"DOUBLE", "BIGINT", "INTEGER", "DECIMAL", "FLOAT", "HUGEINT",
+                                                       "SMALLINT", "TINYINT", "UBIGINT", "UINTEGER"} else t.lower())
+
+
+def describe_tables(con, table=None):
+    """Compact on purpose: agents read this before writing SQL, so every character costs response time."""
+    where, p = ("where name = ?", [table]) if table else ("", [])
     tables = []
-    for t in _rows(con, "select name, rows, description from _tables order by name"):
-        t["columns"] = _rows(con, "select column_name as name, data_type as type from information_schema.columns "
-                                  "where table_name = ? order by ordinal_position", [t["name"]])
+    for t in _rows(con, f"select name, rows, description from _tables {where} order by name", p):
+        cols = con.execute("select column_name, data_type from information_schema.columns where table_name = ? "
+                           "order by ordinal_position", [t["name"]]).fetchall()
+        t["columns"] = ", ".join(f"{c} {_short_type(ty)}" for c, ty in cols)
         tables.append(t)
     return {"as_of": as_of(con), "notes": NOTES, "tables": tables}
 
@@ -207,3 +218,36 @@ def recent_events(con, since=None, types=None, state=None, firm_crd=None, limit=
     events = _rows(con, f"select * from events where {w} order by date desc, type limit {limit}", p)
     total = con.execute(f"select count(*) from events where {w}", p).fetchone()[0]
     return {"as_of": as_of(con), "since": since, "total": total, "events": events}
+
+
+def team_moves(con, state=None, min_aum_m=None, since=None, firm_crd=None, direction="joined", limit=50):
+    """Teams of advisors who moved together, with the receiving firm's AUM and the members' names.
+    state = the receiving firm's main office state (or, with direction='left', the losing firm's)."""
+    if not since:
+        since = (dt.date.fromisoformat(as_of(con)) - dt.timedelta(days=365)).isoformat()
+    side = "from_crd" if direction == "left" else "to_crd"
+    where, p = ["cast(t.last_move as varchar) >= ?"], [since]
+    if state:
+        where.append("upper(f.state) = ?")
+        p.append(state.upper())
+    if min_aum_m is not None:
+        where.append("f.aum_m >= ?")
+        p.append(min_aum_m)
+    if firm_crd:
+        if direction == "any":
+            where.append("(t.to_crd = ? or t.from_crd = ?)")
+            p += [str(firm_crd)] * 2
+        else:
+            where.append(f"t.{side} = ?")
+            p.append(str(firm_crd))
+    limit = max(1, min(int(limit), 500))
+    w = " and ".join(where)
+    base = f"from teams t left join firms f on f.crd = t.{side} where {w}"
+    teams = _rows(con, f"""select t.team_id, t.to_crd, t.to_name, (select aum_m from firms where crd = t.to_crd) to_aum_m,
+                                  t.from_crd, t.from_name, t.size, t.first_move, t.last_move, t.city landed_city,
+                                  t.state landed_state,
+                                  (select string_agg(m.name, '; ' order by m.moved, m.name) from team_members m
+                                   where m.team_id = t.team_id) members
+                           {base} order by t.last_move desc, t.size desc limit {limit}""", p)
+    total = con.execute(f"select count(*) {base}", p).fetchone()[0]
+    return {"as_of": as_of(con), "since": since, "total": total, "teams": teams}

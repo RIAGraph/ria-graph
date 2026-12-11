@@ -12,7 +12,8 @@ private funds, AUM history and organic growth, 13F holdings, 401(k) plans, Form 
 moves and teams that moved together. Built from public SEC/IAPD/DOL filings; the free release is monthly.
 
 Start with search_firms / search_people to get CRD numbers, then firm_profile / person_profile.
-recent_events lists advisor moves, new registrations, AUM changes. For anything else, call describe_tables once,
+recent_events lists advisor moves, new registrations, AUM changes; team_moves lists teams that moved together.
+Prefer these tools: they answer in one call. For anything else, call describe_tables once,
 then write DuckDB SQL with the sql tool. Every answer carries as_of (the data date): say it when you report."""
 
 
@@ -63,9 +64,10 @@ def build_server():
             return {"error": f"download failed: {e}"}
 
     @srv.tool()
-    def describe_tables() -> dict[str, Any]:
-        """Every table with its row count, description and columns. Read once before writing SQL."""
-        return run(queries.describe_tables)
+    def describe_tables(table: str | None = None) -> dict[str, Any]:
+        """Every table (or just `table`) with row count, description and columns as "name type". Read once before
+        writing SQL; not needed for questions the other tools answer."""
+        return run(queries.describe_tables, table=table)
 
     @srv.tool()
     def sql(query: str, limit: int = 200) -> dict[str, Any]:
@@ -106,6 +108,16 @@ def build_server():
         """Advisor moves, joins, departures, new registrations, withdrawals, AUM changes and more since a date
         (YYYY-MM-DD; default 30 days before the data date). Filter by event types, state, or a firm CRD."""
         return run(queries.recent_events, since=since, types=types, state=state, firm_crd=firm_crd, limit=limit)
+
+    @srv.tool()
+    def team_moves(state: str | None = None, min_aum_m: float | None = None, since: str | None = None,
+                   firm_crd: str | None = None, direction: str = "joined", limit: int = 50) -> dict[str, Any]:
+        """Teams of 2+ advisors who moved firms together, newest first, with the receiving firm's AUM ($M), where
+        the team came from, size, dates and member names. state = receiving firm's main office state (losing firm's
+        with direction='left'). firm_crd + direction (joined|left|any) for one firm. since: YYYY-MM-DD, default one
+        year before the data date. Answers recruiting questions in one call; no SQL needed."""
+        return run(queries.team_moves, state=state, min_aum_m=min_aum_m, since=since, firm_crd=firm_crd,
+                   direction=direction, limit=limit)
 
     return srv
 

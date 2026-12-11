@@ -66,12 +66,29 @@ def test_sql_is_read_only_and_capped(con):
         assert "error" in queries.sql(con, bad), bad
 
 
-def test_describe_tables(con):
+def test_describe_tables_is_compact(con):
     d = queries.describe_tables(con)
     t = {x["name"]: x for x in d["tables"]}
-    assert t["firms"]["rows"] == 2 and "crd" in [c["name"] for c in t["firms"]["columns"]]
+    assert t["firms"]["rows"] == 2
+    assert t["firms"]["columns"].startswith("crd text, name text, kind text")
+    assert "aum_m num" in t["firms"]["columns"]
     assert "_tables" not in t
     assert "$ millions" in d["notes"]
+    one = queries.describe_tables(con, table="firms")
+    assert [x["name"] for x in one["tables"]] == ["firms"]
+
+
+def test_team_moves(con):
+    r = queries.team_moves(con, state="co", since="2025-01-01")
+    assert r["total"] == 1
+    t = r["teams"][0]
+    assert (t["to_name"], t["to_aum_m"], t["from_name"], t["size"]) == ("ACME WEALTH", 1500.0, "BETA ADVISORS", 2)
+    assert t["members"] == "JANE DOE; JOHN ROE"
+    assert queries.team_moves(con, state="CO", min_aum_m=2000, since="2025-01-01")["teams"] == []
+    assert queries.team_moves(con, state="CO", since="2025-07-01")["teams"] == []  # last move 2025-06-20
+    assert queries.team_moves(con, firm_crd="200", direction="left", since="2025-01-01")["total"] == 1
+    assert queries.team_moves(con, firm_crd="200", direction="joined", since="2025-01-01")["total"] == 0
+    assert queries.team_moves(con)["since"] == "2025-01-15"  # default: a year before the data date
 
 
 def test_download_installs_release(tmp_path, built_db, monkeypatch):
@@ -102,6 +119,6 @@ def test_mcp_server_lists_and_calls_tools(built_db, monkeypatch):
 
     names, res = asyncio.run(go())
     assert {"data_status", "update_data", "describe_tables", "sql", "search_firms", "firm_profile",
-            "search_people", "person_profile", "recent_events"} <= names
+            "search_people", "person_profile", "recent_events", "team_moves"} <= names
     assert not res.is_error
     assert res.structured_content["firms"][0]["crd"] == "200"

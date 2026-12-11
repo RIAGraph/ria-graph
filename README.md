@@ -40,6 +40,7 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 | `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, 13F, 401(k) plans, brochure fields, teams joined/lost, events |
 | `search_people` / `person_profile` | Reps by name, firm or state; job history, role and ownership, team moves, private placements sold |
 | `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |
+| `team_moves` | Teams that moved together, by receiving firm state, AUM, date or one firm (joined/left), with member names |
 | `describe_tables` / `sql` | Schema and units of all 34 tables, then read-only DuckDB SQL |
 | `data_status` / `update_data` | Dataset date and location; download the latest release |
 
