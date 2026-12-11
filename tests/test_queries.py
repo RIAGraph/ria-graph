@@ -1,0 +1,107 @@
+import asyncio
+import gzip
+import json
+
+import pytest
+
+from riagraph import data, queries
+
+
+@pytest.fixture
+def con(built_db):
+    c = data.connect(built_db)
+    yield c
+    c.close()
+
+
+def test_search_firms(con):
+    r = queries.search_firms(con, name="acme")
+    assert [f["crd"] for f in r["firms"]] == ["100"]
+    r = queries.search_firms(con, state="tx")
+    assert [f["name"] for f in r["firms"]] == ["BETA ADVISORS"]
+    r = queries.search_firms(con, min_aum_m=100)
+    assert [f["crd"] for f in r["firms"]] == ["100"]
+    assert queries.search_firms(con, kind="era")["firms"] == []
+
+
+def test_firm_profile(con):
+    p = queries.firm_profile(con, "100")
+    assert p["firm"]["name"] == "ACME WEALTH" and p["firm"]["website"] == "www.acmewealth.com"
+    assert p["as_of"] == "2026-01-15"
+    assert [o["name"] for o in p["owners"]] == ["DOE, JANE"]  # current filing only, not the 2024 row too
+    assert p["custodians"][0]["custodian"] == "SCHWAB"
+    assert p["aum_nowcast"]["nowcast_m"] == 1700
+    assert p["current_people"] == 2
+    assert [t["team_id"] for t in p["teams_joined"]] == ["T1"]
+    assert {e["type"] for e in p["recent_events"]} == {"advisor_move", "aum_change"}
+    assert queries.firm_profile(con, "nope") == {"error": "no firm with CRD nope"}
+
+
+def test_people(con):
+    r = queries.search_people(con, name="doe")
+    assert [(p["crd"], p["current_firms"]) for p in r["people"]] == [("1", "ACME WEALTH")]
+    assert {p["crd"] for p in queries.search_people(con, firm_crd="100")["people"]} == {"1", "2"}
+    p = queries.person_profile(con, "1")
+    assert p["person"]["name"] == "JANE DOE"
+    assert [e["firm_crd"] for e in p["employment"]] == ["100", "200"]  # newest first
+    assert p["roles"][0]["role"] == "owner"
+    assert p["teams"][0]["team_id"] == "T1"
+    assert p["private_placements_sold"][0]["issuer"] == "FUND LP"
+
+
+def test_recent_events(con):
+    r = queries.recent_events(con, since="2026-01-01")
+    assert [e["type"] for e in r["events"]] == ["aum_change"]
+    r = queries.recent_events(con, types=["advisor_move"], since="2000-01-01")
+    assert r["events"][0]["subject_name"] == "JANE DOE"
+    # default window: 30 days before the data date
+    assert [e["date"] for e in queries.recent_events(con)["events"]] == ["2026-01-10"]
+
+
+def test_sql_is_read_only_and_capped(con):
+    r = queries.sql(con, "select crd from firms order by crd", limit=1)
+    assert r["rows"] == [{"crd": "100"}] and r["truncated"] is True
+    for bad in ["drop table firms", "create table x(a int)", "copy firms to 'x.csv'",
+                "select * from read_csv('/etc/hosts')", "set enable_external_access=true"]:
+        assert "error" in queries.sql(con, bad), bad
+
+
+def test_describe_tables(con):
+    d = queries.describe_tables(con)
+    t = {x["name"]: x for x in d["tables"]}
+    assert t["firms"]["rows"] == 2 and "crd" in [c["name"] for c in t["firms"]["columns"]]
+    assert "_tables" not in t
+    assert "$ millions" in d["notes"]
+
+
+def test_download_installs_release(tmp_path, built_db, monkeypatch):
+    src = tmp_path / "srv"
+    src.mkdir()
+    (src / "riagraph.duckdb.gz").write_bytes(gzip.compress(built_db.read_bytes()))
+    (src / "manifest.json").write_text(json.dumps({"as_of": "2026-01-15"}))
+    monkeypatch.setenv("RIAGRAPH_HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("RIAGRAPH_DB", raising=False)
+    info = data.update(base_url=src.as_uri())
+    assert info["as_of"] == "2026-01-15"
+    assert data.db_path().read_bytes() == built_db.read_bytes()
+    assert data.status()["as_of"] == "2026-01-15"
+
+
+def test_mcp_server_lists_and_calls_tools(built_db, monkeypatch):
+    from mcp import Client
+
+    from riagraph import server
+    monkeypatch.setenv("RIAGRAPH_DB", str(built_db))
+    srv = server.build_server()
+
+    async def go():
+        async with Client(srv) as c:
+            names = {t.name for t in (await c.list_tools()).tools}
+            res = await c.call_tool("search_firms", {"name": "beta"})
+            return names, res
+
+    names, res = asyncio.run(go())
+    assert {"data_status", "update_data", "describe_tables", "sql", "search_firms", "firm_profile",
+            "search_people", "person_profile", "recent_events"} <= names
+    assert not res.is_error
+    assert res.structured_content["firms"][0]["crd"] == "200"

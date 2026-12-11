@@ -18,7 +18,6 @@ import gzip
 import json
 import os
 import random
-import re
 import sys
 import urllib.parse
 import urllib.request
@@ -28,18 +27,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crawl_emails import FREE_PROVIDERS, GENERIC_LOCALS, domain_of  # noqa: E402
 from infer_emails import detect_pattern, name_tokens, render  # noqa: E402
 
-WEB_RE = re.compile(r"Publicly Available Social Media Platform:\s+(\S+)")
-SOCIAL = ("linkedin.", "facebook.", "twitter.", "x.com", "instagram.", "youtube.", "tiktok.", "vimeo.")
+from riagraph.websites import pick_website  # noqa: E402
+
 MIN_SHARE = 0.5
 MAX_REPS = 50
 
 
-def adv_website(text):
-    for m in WEB_RE.finditer(text):
-        url = m.group(1).lower()
-        if not any(s in url for s in SOCIAL):
-            return url
-    return None
+def adv_website(text, firm_name=None):
+    return pick_website(text, firm_name)
 
 
 def _on_domain(edom, site):
@@ -186,7 +181,8 @@ def sample(n, seed, adv_dir, roles_path, out):
     random.Random(seed).shuffle(pool)
     targets, reps = [], []
     for f in pool:
-        url = adv_website(gzip.open(Path(adv_dir) / f"{f}.txt.gz", "rt").read())
+        with gzip.open(Path(adv_dir) / f"{f}.txt.gz", "rt") as fh:
+            url = adv_website(fh.read(), reps_at[f][0]["firm_name"])
         if not url:
             continue
         url = url if url.startswith("http") else "https://" + url

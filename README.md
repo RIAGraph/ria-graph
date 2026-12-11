@@ -10,11 +10,48 @@ It answers questions like:
 - What's in a firm's 13F, and which ETF families does it hold?
 - What is a given advisor's work email? Found on the firm's own site, or guessed and then verified.
 
-## Setup
+## Use it from an agent (no setup)
+
+RIAGraph ships as an MCP server. Your agent gets tools like `search_firms`, `firm_profile`, `person_profile`, `recent_events` and read-only SQL over the whole dataset. The first call downloads the monthly data release (about 330 MB) to `~/.riagraph/`. Everything after that runs locally and offline. You need [uv](https://docs.astral.sh/uv/).
+
+**Claude Code**
+```sh
+claude mcp add riagraph -- uvx --from git+https://github.com/RIAGraph/ria-graph riagraph mcp
+```
+
+**Claude Desktop, Cursor, or any MCP client.** Add this to the client's MCP config:
+```json
+{"mcpServers": {"riagraph": {"command": "uvx",
+  "args": ["--from", "git+https://github.com/RIAGraph/ria-graph", "riagraph", "mcp"]}}}
+```
+
+Then ask things like:
+- "Which Colorado RIAs over $1B gained a team of advisors this year, and where did each team come from?"
+- "Who owns CRD 104652, and what changed in its ownership?"
+- "Find RIAs in Texas using Schwab as custodian with negative organic growth."
+
+From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph query "select count(*) from firms"`.
+
+**Freshness.** The free release is rebuilt monthly; `data_status` shows its date. A daily feed (moves, new registrations, AUM changes) and contact enrichment are on the hosted plan.
+
+| Tool | What it does |
+|---|---|
+| `search_firms` | Search by name, state, city, kind (SEC/state/exempt) and AUM range |
+| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, 13F, 401(k) plans, brochure fields, teams joined/lost, events |
+| `search_people` / `person_profile` | Reps by name, firm or state; job history, role and ownership, team moves, private placements sold |
+| `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |
+| `describe_tables` / `sql` | Schema and units of all 34 tables, then read-only DuckDB SQL |
+| `data_status` / `update_data` | Dataset date and location; download the latest release |
+
+To use a release you built yourself, set `RIAGRAPH_DB=/path/to/riagraph.duckdb`.
+
+## Build the data yourself
+
+### Setup
 
 ```sh
 python3.11 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
+.venv/bin/pip install -e ".[pipeline,dev]"
 export SEC_UA="YourCompany you@yourcompany.com"   # the SEC requires a declared User-Agent
 ```
 
@@ -22,7 +59,7 @@ export SEC_UA="YourCompany you@yourcompany.com"   # the SEC requires a declared 
 
 All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit of 10 requests per second; the scripts throttle themselves.
 
-## Datasets
+### Datasets
 
 | Script | What you get | Source |
 |---|---|---|
@@ -80,6 +117,16 @@ MILLIONVERIFIER_API_KEY=... .venv/bin/python scripts/enrich.py probe --dir data/
 - About a fifth of firms use catch-all mail servers, which a verifier can't check.
 
 Verification uses your own MillionVerifier key. More providers (Apollo, Clay, Hunter and others) are planned the same way: you supply your own key and account.
+
+## Monthly release (maintainers)
+
+```sh
+.venv/bin/riagraph release build --data data          # -> data/release/<date>/riagraph.duckdb(.gz) + manifest.json
+gh release create data-$(date +%Y-%m) data/release/<date>/riagraph.duckdb.gz data/release/<date>/manifest.json \
+  --title "Data $(date +%Y-%m)" --notes-file data/release/<date>/manifest.json --latest
+```
+
+Only the tables and columns listed in `riagraph/release.py` (`TABLES`) are shipped. Crawled emails and enrichment output never ship.
 
 ## Tests
 

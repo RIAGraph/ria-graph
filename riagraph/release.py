@@ -1,0 +1,313 @@
+"""Build the release file: one DuckDB database from the pipeline outputs in data/.
+
+Only the tables and columns listed in TABLES ship. Anything else in data/ (crawled emails, enrichment output,
+private lists, raw text) never reaches the release, so this list is the privacy boundary as well as the schema docs.
+
+  riagraph release build [--data data] [--out data/release/<date>]
+  -> riagraph.duckdb, riagraph.duckdb.gz (what gets uploaded), manifest.json
+"""
+
+import csv
+import gzip
+import json
+import re
+import shutil
+import tempfile
+from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+import duckdb
+
+from riagraph.websites import adv_websites, pick_website
+
+ID_RE = re.compile(r"(^|_)(crd|cik|zip|ein|cusip|phone|accession|ack_id|plan_num|sec_number|fund_id|team_id|"
+                   r"offering_id|code)($|_)")
+
+
+@dataclass
+class Table:
+    name: str
+    desc: str
+    src: str = ""  # "<dir>/<file>": newest data/<dir>/20*/<file>; no "20*" step when <dir> holds <file> itself
+    cols: list[str] = field(default_factory=list)  # allowlist, in output order
+
+
+TABLES = [
+    Table("firms", "Every firm in today's IAPD feeds (SEC, state and exempt reporting advisers): name, kind "
+          "(sec|state|era), registration date, last ADV filing, AUM ($M, as last filed), staff, advisors, main office "
+          "city/state, website (the firm's own site from its current Form ADV), websites (every site listed there, "
+          "space-separated; often includes affiliates)."),
+    Table("people", "Every registered representative in the IAPD feeds: CRD, name, exams, first registration date, "
+          "current firms."),
+    Table("employment", "Job history per rep: one row per registration spell (firm_crd, start, end; end empty = "
+          "current). branch_city/branch_state only for current jobs."),
+    Table("events", "Dated changes found in the daily IAPD feeds: new_registration, advisor_move (subject moved from "
+          "from_crd to firm_crd), advisor_join, advisor_departure, withdrawal, switch_to_sec, switch_to_state, "
+          "era_to_ria, name_change, aum_change (25%+), left_industry. The free release is refreshed monthly.",
+          "events/events_all.csv.gz",
+          ["date", "type", "subject_crd", "subject_name", "firm_crd", "firm_name", "from_crd", "from_name", "city",
+           "state", "detail"]),
+    Table("teams", "Groups of 2+ advisors who moved between the same two firms within weeks of each other.",
+          "teams/teams.csv",
+          ["team_id", "from_crd", "from_name", "to_crd", "to_name", "first_move", "last_move", "size", "city", "state",
+           "to_firm_size", "repeat"]),
+    Table("team_members", "Members of each team in `teams` (crd = the rep, moved = date of their move).",
+          "teams/team_members.csv", ["team_id", "crd", "name", "moved"]),
+    Table("adv_owners", "Form ADV Schedule A (direct owners, executive officers) and B (indirect owners), one row per "
+          "firm, year and person/entity. year='current' is the live filing. code = ownership band (A <5%, B 5-10%, "
+          "C 10-25%, D 25-50%, E 50-75%, F 75%+).", "adv/owners.csv.gz",
+          ["crd", "year", "filed", "schedule", "name", "kind", "title", "entity", "acquired", "code", "control",
+           "owner_crd"]),
+    Table("adv_owner_changes", "5%+ owners added or removed between a firm's consecutive yearly filings.",
+          "adv/owner_changes.csv", ["crd", "year", "change", "name", "code"]),
+    Table("adv_roles", "Every IAPD rep at a registered firm with their role there: owner | officer | advisor. "
+          "crd = the rep, firm_crd = the firm. book_owner = estimate of whether they own their book.",
+          "adv/roles.csv.gz",
+          ["crd", "name", "firm_crd", "firm_name", "role", "title", "owner_code", "ownership", "yrs_at_firm",
+           "book_owner"]),
+    Table("adv_custodians", "Form ADV 5.K.(3): custodians holding 10%+ of separately managed account assets "
+          "(amount in $).", "adv/custodians.csv.gz", ["crd", "year", "filed", "custodian", "sec_number", "amount"]),
+    Table("adv_private_funds", "Form ADV 7.B.(1) private funds: gross asset value ($), auditors, administrators, "
+          "custodians, prime brokers, marketers.", "adv/private_funds.csv.gz",
+          ["crd", "year", "filed", "fund", "fund_id", "fund_type", "gav", "auditors", "administrators", "custodians",
+           "prime_brokers", "marketers"]),
+    Table("adv_wrap_programs", "Form ADV 5.I.(2) wrap programs the firm manages money in, with sponsor.",
+          "adv/wrap_programs.csv.gz", ["crd", "year", "filed", "program", "sponsor", "sponsor_crd"]),
+    Table("adv_offices", "Form ADV 1.F other offices, with advisory headcount.", "adv/offices.csv.gz",
+          ["crd", "year", "filed", "city", "state", "country", "zip", "employees"]),
+    Table("adv_successions", "Form ADV Section 4 (2011-2024): firms that took over another adviser's business.",
+          "adv/successions.csv", ["crd", "year", "filed", "acquired_firm", "acquired_crd"]),
+    Table("aum_reports", "Every AUM figure a firm reported to the SEC ($M), with accounts, clients and the share of "
+          "AUM from individuals, funds, discretionary accounts.", "aum/reports.csv.gz",
+          ["crd", "name", "state", "as_of", "filed", "aum_m", "accounts", "clients", "indiv_share", "fund_share",
+           "disc_share"]),
+    Table("aum_growth", "Organic growth between consecutive AUM reports: market growth taken out (55/45 benchmark), "
+          "organic_pct and organic_m, plus percentile among peers of similar size.", "aum/growth.csv.gz",
+          ["crd", "name", "from", "to", "start_aum_m", "end_aum_m", "market_growth", "organic_pct", "organic_m",
+           "account_growth", "client_growth", "organic_pctile", "peer_n"]),
+    Table("aum_nowcast", "Today's AUM estimate per SEC RIA ($M): last report rolled forward with the market and a "
+          "learned organic rate, with a low/high range.", "aum/nowcast.csv",
+          ["crd", "name", "state", "last_as_of", "last_filed", "last_aum_m", "months_since", "market_roll_m",
+           "nowcast_m", "low_m", "high_m", "organic_rate_est", "last_organic_pct"]),
+    Table("aum_ratios", "Per firm, latest report: AUM per advisor, clients per advisor, average account ($K), "
+          "high-net-worth shares, latest organic growth percentile.", "aum/ratios.csv",
+          ["crd", "name", "state", "as_of", "aum_m", "advisors", "clients", "accounts", "aum_per_advisor_m",
+           "clients_per_advisor", "avg_account_k", "hnw_client_share", "hnw_aum_share", "organic_pctile_last",
+           "organic_pctile_as_of"]),
+    Table("aum_industry", "Industry organic growth by year and firm size band.", "aum/industry.csv",
+          ["year", "size_band", "firms", "start_aum_b", "end_aum_b", "market_growth", "organic_pct_asset_weighted",
+           "organic_pct_median", "share_positive_organic", "account_growth_median"]),
+    Table("f13_quarters", "13F per RIA per quarter: value ($M), positions, ETF/stock/option/bond shares, top ETF "
+          "families and holdings, new/closed positions.", "13f/ria_quarters.csv.gz",
+          ["crd", "period", "value_m", "positions", "etf_share", "stock_share", "option_share", "bond_share",
+           "top_families", "top_holdings", "value_change_pct", "new_positions", "closed_positions"]),
+    Table("f13_positions", "Every 13F position of each RIA in its latest quarter (value in $).",
+          "13f/positions_latest.csv.gz", ["crd", "period", "issuer", "class", "cusip", "value", "kind", "family"]),
+    Table("f13_families", "ETF family by quarter: RIAs holding it and their total value ($M).", "13f/families.csv",
+          ["family", "period", "rias", "value_m"]),
+    Table("f13_filers", "13F filer (CIK) to RIA CRD, and how it was matched.", "13f/filers.csv",
+          ["cik", "crd", "how", "name"]),
+    Table("formd_offerings", "SEC Form D private offerings since 2008 (mostly funds), chained across amendments: "
+          "issuer, fund type, amounts ($), investors, sales commissions.", "formd/offerings.csv.gz",
+          ["offering_id", "first_filed", "last_filed", "n_filings", "ever_recipients", "cik", "issuer", "street",
+           "city", "state", "zip", "phone", "entity_type", "industry", "is_fund", "fund_type", "rule", "sale_date",
+           "offering_amount", "amount_sold", "min_investment", "investors", "nonaccredited", "sales_comm",
+           "finders_fee"]),
+    Table("formd_offering_years", "Per offering and year: amount sold, new money raised, new investors.",
+          "formd/offering_years.csv.gz",
+          ["offering_id", "year", "amount_sold_end", "raised", "new_investors", "is_fund", "fund_type"]),
+    Table("formd_recipients", "Broker-dealers and reps paid to sell each Form D offering. rep_crd links to people; "
+          "rep_firms_now = the rep's current firms.", "formd/recipients.csv.gz",
+          ["accession", "offering_id", "filed", "cik", "issuer", "is_fund", "fund_type", "recipient", "rep_crd",
+           "rep_in_iapd", "rep_firms_now", "bd_crd", "bd_name", "city", "state", "states"]),
+    Table("formd_issuer_ria", "Form D issuers (funds) matched to the RIA that runs them.", "formd/issuer_ria.csv",
+          ["cik", "issuer", "ria_crd", "match_how", "matched_name"]),
+    Table("formd_people", "Executives, directors and promoters named on Form D filings (city/state only).",
+          "formd/people.csv.gz",
+          ["cik", "name", "is_entity", "roles", "clarification", "city", "state", "first_seen", "last_seen",
+           "filings"]),
+    Table("f5500_plans", "DOL Form 5500 retirement plans by year: sponsor, participants, assets ($), 401(k) flag, "
+          "advisors (with RIA CRDs) and recordkeepers.", "form5500/plans.csv.gz",
+          ["year", "ack_id", "sponsor_ein", "plan_num", "plan_name", "sponsor_name", "city", "state", "zip", "phone",
+           "business_code", "participants", "assets", "is_401k", "pension_codes", "sch_c", "advisors",
+           "advisor_crds", "advisor_comp", "managed_account", "recordkeepers"]),
+    Table("f5500_providers", "Form 5500 Schedule C service providers per plan year, with compensation ($) and "
+          "matched RIA CRD.", "form5500/providers.csv.gz",
+          ["ack_id", "sponsor_ein", "plan_num", "year", "name", "ein", "city", "state", "codes", "role", "relation",
+           "direct_comp", "indirect_comp", "managed_account", "crd", "match"]),
+    Table("f5500_switches", "Plan advisor added/dropped/replaced and recordkeeper replaced between plan years.",
+          "form5500/switches.csv",
+          ["year", "kind", "sponsor_ein", "plan_num", "sponsor_name", "plan_name", "state", "participants", "assets",
+           "is_401k", "from", "from_name", "to", "to_name"]),
+    Table("f5500_ria_plans", "Per RIA and plan year: plans advised, participants, plan assets ($), plans won/lost.",
+          "form5500/ria_plans.csv", ["crd", "year", "plans", "participants", "plan_assets", "plans_won", "plans_lost"]),
+    Table("brochure_firm_year", "Fields from Form ADV Part 2A brochures per firm and year: custodians, tech stack, "
+          "fee types, account minimum, annuity/alts platforms, succession plan.", "brochures/firm_year.csv.gz",
+          ["crd", "year", "date", "firm_name", "brochures", "min_account", "custodians", "tech", "annuity_platforms",
+           "alts_platforms", "fee_aum", "fee_flat", "fee_hourly", "fee_only", "commissions", "succession"]),
+    Table("brochure_switches", "Custodian and tech additions/drops between a firm's consecutive brochure years.",
+          "brochures/switches.csv", ["crd", "date", "field", "added", "dropped"]),
+]
+BY_NAME = {t.name: t for t in TABLES}
+
+
+def find_source(data_root, src):
+    """Newest data/<dir>/20*/<file>, or data/<dir>/<file> when it sits there directly."""
+    d, f = Path(data_root) / Path(src).parent, Path(src).name
+    if (d / f).exists():
+        return d / f
+    cands = sorted(p / f for p in d.glob("20*") if (p / f).exists())
+    return cands[-1] if cands else None
+
+
+def _header(path):
+    op = gzip.open if str(path).endswith(".gz") else open
+    with op(path, "rt", newline="") as fh:
+        return next(csv.reader(fh))
+
+
+def _load_csv(con, t, path):
+    have = _header(path)
+    cols = [c for c in t.cols if c in have]
+    types = {c: "VARCHAR" for c in have if ID_RE.search(c)}
+    opts, params = "", [str(path)]
+    if types:  # DuckDB rejects an empty types map
+        opts, params = ", types=?", params + [types]
+    con.execute(f"create table {t.name} as select {', '.join(_q(c) for c in cols)} from "
+                f"read_csv(?, header=true, sample_size=-1{opts})", params)
+
+
+def _q(c):
+    return '"' + c.replace('"', '""') + '"'
+
+
+def _gz_json(path):
+    with gzip.open(path, "rt") as fh:
+        return json.load(fh)
+
+
+def _websites(data_root, names):
+    """crd -> (best website, every non-social URL on the current Form ADV)."""
+    dirs = sorted(p for p in (Path(data_root) / "raw" / "adv_current").glob("20*") if p.is_dir())
+    out = {}
+    if not dirs:
+        return out
+    for p in dirs[-1].glob("*.txt.gz"):
+        crd = p.name.split(".")[0]
+        with gzip.open(p, "rt", errors="replace") as fh:
+            text = fh.read()
+        if urls := adv_websites(text):
+            out[crd] = (pick_website(text, names.get(crd)), " ".join(urls))
+    return out
+
+
+def _write_rows(con, name, cols, rows, types):
+    """Bulk load through a temp CSV: far faster than executemany for 100k+ rows."""
+    with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(cols)
+        w.writerows(rows)
+    try:
+        sel = ", ".join(f"cast({_q(c)} as {types.get(c, 'VARCHAR')}) as {_q(c)}" for c in cols)
+        con.execute(f"create table {name} as select {sel} from read_csv(?, header=true, all_varchar=true)",
+                    [fh.name])
+    finally:
+        Path(fh.name).unlink()
+
+
+def _build_core(con, data_root):
+    snap = Path(data_root) / "events" / "snapshot"
+    if not (snap / "firms.json.gz").exists():
+        return []
+    firms = _gz_json(snap / "firms.json.gz")
+    web = _websites(data_root, {crd: f.get("name") for crd, f in firms.items()})
+    _write_rows(con, "firms", ["crd", "name", "kind", "registered", "last_filed", "aum_m", "staff", "advisors", "city",
+                               "state", "website", "websites"],
+                ([crd, f.get("name"), f.get("kind"), f.get("reg_dt"), f.get("filed"), f.get("aum_m"), f.get("staff"),
+                  f.get("advisors"), f.get("city"), f.get("state"), *web.get(crd, (None, None))]
+                 for crd, f in firms.items()),
+                {"aum_m": "DOUBLE", "staff": "INTEGER", "advisors": "INTEGER"})
+    built = ["firms"]
+    if not (snap / "people.json.gz").exists():
+        return built
+    people = _gz_json(snap / "people.json.gz")
+    reps = {}
+    rp = find_source(data_root, "iapd/reps.jsonl.gz")
+    if rp:
+        with gzip.open(rp, "rt") as fh:
+            for line in fh:
+                r = json.loads(line)
+                reps[r["crd"]] = r
+    names = {crd: f.get("name") for crd, f in firms.items()}
+    for p in people.values():
+        for fc, (_, fname) in p.get("cur", {}).items():
+            names.setdefault(fc, fname)
+
+    def person_rows():
+        for crd, p in people.items():
+            r = reps.get(crd, {})
+            cur = p.get("cur", {})
+            yield [crd, p.get("name"), ",".join(r.get("exams", [])), r.get("first"), ";".join(sorted(cur)),
+                   "; ".join(v[1] for _, v in sorted(cur.items()))]
+
+    def job_rows():
+        for crd, p in people.items():
+            r = reps.get(crd)
+            branch = (r or {}).get("branch", {})
+            spells = r["spells"] if r else [[fc, v[0], None] for fc, v in p.get("cur", {}).items()]
+            for fc, start, end in spells:
+                b = branch.get(fc) if end is None else None
+                yield [crd, fc, names.get(fc), start, end, b[0] if b else None, b[1] if b else None]
+
+    _write_rows(con, "people", ["crd", "name", "exams", "first_registered", "current_firm_crds", "current_firms"],
+                person_rows(), {})
+    _write_rows(con, "employment", ["crd", "firm_crd", "firm_name", "start", "end", "branch_city", "branch_state"],
+                job_rows(), {})
+    return built + ["people", "employment"]
+
+
+def build(data_root, out_dir, log=print):
+    data_root, out_dir = Path(data_root), Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    db = out_dir / "riagraph.duckdb"
+    db.unlink(missing_ok=True)
+    as_of_p = data_root / "events" / "snapshot" / "date.txt"
+    as_of = as_of_p.read_text().strip() if as_of_p.exists() else date.today().isoformat()
+    con = duckdb.connect(str(db))
+    sources, skipped = {}, []
+    try:
+        for name in _build_core(con, data_root):
+            sources[name] = "events/snapshot + iapd"
+        for t in TABLES:
+            if not t.src or t.name in sources:
+                if not t.src and t.name not in sources:
+                    skipped.append(t.name)
+                continue
+            p = find_source(data_root, t.src)
+            if not p:
+                skipped.append(t.name)
+                log(f"skip {t.name}: no {t.src}")
+                continue
+            _load_csv(con, t, p)
+            sources[t.name] = str(p.relative_to(data_root))
+            log(f"{t.name}: {p.relative_to(data_root)}")
+        counts = {n: con.execute(f"select count(*) from {n}").fetchone()[0] for n in sources}
+        con.execute("create table _tables(name varchar, rows bigint, description varchar, source varchar)")
+        con.executemany("insert into _tables values (?, ?, ?, ?)",
+                        [[t.name, counts[t.name], t.desc, sources[t.name]] for t in TABLES if t.name in sources])
+        con.execute("create table _meta(key varchar, value varchar)")
+        con.executemany("insert into _meta values (?, ?)", [["as_of", as_of], ["built", _now()]])
+        con.execute("checkpoint")
+    finally:
+        con.close()
+    with open(db, "rb") as src, gzip.open(out_dir / "riagraph.duckdb.gz", "wb", compresslevel=6) as dst:
+        shutil.copyfileobj(src, dst, 1 << 20)
+    manifest = {"as_of": as_of, "built": _now(), "size_bytes": db.stat().st_size,
+                "tables": {n: {"rows": counts[n], "source": sources[n]} for n in sources}, "skipped": skipped}
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    return manifest
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")

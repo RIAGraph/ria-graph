@@ -1,0 +1,109 @@
+import csv
+import gzip
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+
+def _csv(path, header, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(header)
+    w.writerows(rows)
+    data = buf.getvalue().encode()
+    path.write_bytes(gzip.compress(data) if path.suffix == ".gz" else data)
+
+
+def _json_gz(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(gzip.compress(json.dumps(obj).encode()))
+
+
+def make_data_root(root: Path) -> Path:
+    """A tiny pipeline output tree: two firms, three reps, one move, one team."""
+    d = "2026-01-15"
+    ev = root / "events"
+    _json_gz(ev / "snapshot" / "firms.json.gz", {
+        "100": {"name": "ACME WEALTH", "kind": "sec", "reg_dt": "2010-05-01", "filed": "2025-03-01",
+                "aum_m": 1500.0, "staff": 40, "advisors": 12, "city": "DENVER", "state": "CO"},
+        "200": {"name": "BETA ADVISORS", "kind": "state", "reg_dt": "2019-01-01", "filed": "2025-02-01",
+                "aum_m": 80.0, "staff": 3, "advisors": 2, "city": "AUSTIN", "state": "TX"},
+    })
+    _json_gz(ev / "snapshot" / "people.json.gz", {
+        "1": {"name": "JANE DOE", "cur": {"100": ["2025-06-01", "ACME WEALTH"]}},
+        "2": {"name": "JOHN ROE", "cur": {"100": ["2025-06-20", "ACME WEALTH"]}},
+        "3": {"name": "AMY POE", "cur": {"200": ["2019-01-01", "BETA ADVISORS"]}},
+    })
+    (ev / "snapshot" / "date.txt").write_text(d)
+    _csv(ev / "events_all.csv.gz",
+         ["date", "type", "subject_crd", "subject_name", "firm_crd", "firm_name", "from_crd", "from_name", "city",
+          "state", "detail"],
+         [["2025-06-01", "advisor_move", "1", "JANE DOE", "100", "ACME WEALTH", "200", "BETA ADVISORS", "DENVER",
+           "CO", ""],
+          ["2026-01-10", "aum_change", "100", "ACME WEALTH", "100", "ACME WEALTH", "", "", "DENVER", "CO",
+           "1200 -> 1500"]])
+    rep = [{"crd": "1", "spells": [["200", "2015-01-01", "2025-05-30"], ["100", "2025-06-01", None]],
+            "branch": {"100": ["DENVER", "CO"]}, "exams": ["S65"], "first": "2015-01-01"},
+           {"crd": "2", "spells": [["100", "2025-06-20", None]], "branch": {}, "exams": [], "first": "2020-01-01"},
+           {"crd": "3", "spells": [["200", "2019-01-01", None]], "branch": {"200": ["AUSTIN", "TX"]},
+            "exams": ["S66"], "first": "2019-01-01"}]
+    p = root / "iapd" / d / "reps.jsonl.gz"
+    p.parent.mkdir(parents=True)
+    p.write_bytes(gzip.compress("\n".join(json.dumps(r) for r in rep).encode()))
+
+    adv = root / "adv" / d
+    _csv(adv / "owners.csv.gz",
+         ["crd", "year", "filed", "schedule", "name", "kind", "title", "entity", "acquired", "code", "control",
+          "owner_crd", "secret"],
+         [["100", "2024", "2024-03-01", "A", "DOE, JANE", "I", "CEO", "", "2010-05", "D", "Y", "1", "x"],
+          ["100", "current", "2025-03-01", "A", "DOE, JANE", "I", "CEO", "", "2010-05", "E", "Y", "1", "x"]])
+    _csv(adv / "roles.csv.gz",
+         ["crd", "name", "firm_crd", "firm_name", "role", "title", "owner_code", "ownership", "yrs_at_firm",
+          "book_owner"],
+         [["1", "JANE DOE", "100", "ACME WEALTH", "owner", "CEO", "E", "75%+", "0.6", "Y"]])
+    _csv(adv / "custodians.csv.gz", ["crd", "year", "filed", "custodian", "sec_number", "amount"],
+         [["100", "current", "2025-03-01", "SCHWAB", "008-12345", "900000000"]])
+    _csv(root / "aum" / d / "nowcast.csv",
+         ["crd", "name", "state", "last_as_of", "last_filed", "last_aum_m", "months_since", "market_roll_m",
+          "nowcast_m", "low_m", "high_m", "organic_rate_est", "last_organic_pct"],
+         [["100", "ACME WEALTH", "CO", "2024-12-31", "2025-03-01", "1500", "12", "1650", "1700", "1600", "1800",
+           "0.05", "0.04"]])
+    _csv(root / "aum" / d / "industry.csv", ["year", "size_band", "firms"], [["2024", "100m-1b", "5000"]])
+    _csv(root / "formd" / d / "recipients.csv.gz",
+         ["accession", "offering_id", "filed", "cik", "issuer", "is_fund", "fund_type", "recipient", "rep_crd",
+          "rep_in_iapd", "rep_firms_now", "bd_crd", "bd_name", "internal_flag", "city", "state", "states"],
+         [["a1", "o1", "2024-01-01", "999", "FUND LP", "1", "PE", "JANE DOE", "1", "1", "100", "77", "BIG BD", "1",
+           "DENVER", "CO", "CO"]])
+    _csv(root / "formd" / d / "people.csv.gz",
+         ["cik", "name", "is_entity", "roles", "clarification", "street", "city", "state", "zip", "first_seen",
+          "last_seen", "filings"],
+         [["999", "JANE DOE", "0", "Executive Officer", "", "1 HOME ST", "DENVER", "CO", "80202", "2024-01-01",
+           "2024-01-01", "1"]])
+    _csv(root / "teams" / d / "teams.csv",
+         ["team_id", "from_crd", "from_name", "to_crd", "to_name", "first_move", "last_move", "size", "city", "state",
+          "to_firm_size", "repeat"],
+         [["T1", "200", "BETA ADVISORS", "100", "ACME WEALTH", "2025-06-01", "2025-06-20", "2", "DENVER", "CO", "40",
+           "0"]])
+    _csv(root / "teams" / d / "team_members.csv", ["team_id", "crd", "name", "moved"],
+         [["T1", "1", "JANE DOE", "2025-06-01"], ["T1", "2", "JOHN ROE", "2025-06-20"]])
+    ac = root / "raw" / "adv_current" / d / "100.txt.gz"
+    ac.parent.mkdir(parents=True)
+    ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"
+                                 b"Publicly Available Social Media Platform: www.acmewealth.com\n"))
+    return root
+
+
+@pytest.fixture
+def data_root(tmp_path):
+    return make_data_root(tmp_path / "data")
+
+
+@pytest.fixture
+def built_db(data_root, tmp_path):
+    from riagraph import release
+    out = tmp_path / "release"
+    release.build(data_root, out)
+    return out / "riagraph.duckdb"

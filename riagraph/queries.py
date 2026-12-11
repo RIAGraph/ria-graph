@@ -1,0 +1,209 @@
+"""The questions agents ask, as plain functions over a read-only DuckDB connection. The MCP server wraps these."""
+
+import datetime as dt
+import decimal
+
+NOTES = ("crd = CRD number (text) of a firm or a rep; firm_crd/from_crd/to_crd are firms, subject_crd is the rep "
+         "(or firm) an event is about. Columns ending _m are $ millions, _b $ billions, _k $ thousands; other money "
+         "columns are dollars. In adv_* tables year='current' is the live Form ADV filing. Dates are ISO "
+         "(YYYY-MM-DD). Join reps to firms with employment (end empty = current job).")
+
+
+def _clean(v):
+    if isinstance(v, (dt.date, dt.datetime)):
+        return v.isoformat()
+    if isinstance(v, decimal.Decimal):
+        return float(v)
+    return v
+
+
+def _rows(con, sql, params=()):
+    cur = con.execute(sql, list(params))
+    names = [d[0] for d in cur.description]
+    return [{n: _clean(v) for n, v in zip(names, r)} for r in cur.fetchall()]
+
+
+def _one(con, sql, params=()):
+    r = _rows(con, sql, params)
+    return r[0] if r else None
+
+
+def _has(con, table):
+    return con.execute("select count(*) from information_schema.tables where table_name = ?", [table]).fetchone()[0]
+
+
+def as_of(con):
+    r = con.execute("select value from _meta where key = 'as_of'").fetchone()
+    return r[0] if r else None
+
+
+def describe_tables(con):
+    tables = []
+    for t in _rows(con, "select name, rows, description from _tables order by name"):
+        t["columns"] = _rows(con, "select column_name as name, data_type as type from information_schema.columns "
+                                  "where table_name = ? order by ordinal_position", [t["name"]])
+        tables.append(t)
+    return {"as_of": as_of(con), "notes": NOTES, "tables": tables}
+
+
+def sql(con, query, limit=200):
+    """Run one read-only SELECT. Returns at most `limit` rows (max 2000)."""
+    limit = max(1, min(int(limit), 2000))
+    try:
+        cur = con.execute(query)
+        if cur.description is None:
+            return {"error": "statement returned no rows; only SELECT queries are useful here"}
+        names = [d[0] for d in cur.description]
+        got = cur.fetchmany(limit + 1)
+    except Exception as e:  # noqa: BLE001 - every DuckDB error goes back to the agent as text
+        return {"error": f"{type(e).__name__}: {e}"}
+    rows = [{n: _clean(v) for n, v in zip(names, r)} for r in got[:limit]]
+    return {"columns": names, "rows": rows, "truncated": len(got) > limit}
+
+
+def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=None, max_aum_m=None, limit=25):
+    where, p = [], []
+    if name:
+        where.append("name ilike ?")
+        p.append(f"%{name}%")
+    if state:
+        where.append("upper(state) = ?")
+        p.append(state.upper())
+    if city:
+        where.append("upper(city) = ?")
+        p.append(city.upper())
+    if kind:
+        where.append("kind = ?")
+        p.append(kind.lower())
+    if min_aum_m is not None:
+        where.append("aum_m >= ?")
+        p.append(min_aum_m)
+    if max_aum_m is not None:
+        where.append("aum_m <= ?")
+        p.append(max_aum_m)
+    limit = max(1, min(int(limit), 500))
+    w = f"where {' and '.join(where)}" if where else ""
+    firms = _rows(con, f"select crd, name, kind, aum_m, advisors, staff, city, state, website, last_filed from firms "
+                       f"{w} order by aum_m desc nulls last, name limit {limit}", p)
+    total = con.execute(f"select count(*) from firms {w}", p).fetchone()[0]
+    return {"as_of": as_of(con), "total": total, "firms": firms}
+
+
+def firm_profile(con, crd):
+    crd = str(crd)
+    firm = _one(con, "select * from firms where crd = ?", [crd])
+    if not firm:
+        return {"error": f"no firm with CRD {crd}"}
+    out = {"as_of": as_of(con), "firm": firm}
+
+    def latest_year(table, extra=""):
+        # the live filing ('current') wins; otherwise the newest year on file
+        return (f"select * exclude (crd) from {table} where crd = ? and year = (select coalesce(max(case when "
+                f"year = 'current' then 'current' end), max(year)) from {table} where crd = ?) {extra}")
+
+    if _has(con, "adv_owners"):
+        out["owners"] = _rows(con, latest_year("adv_owners", "order by schedule, name"), [crd, crd])
+    if _has(con, "adv_owner_changes"):
+        out["owner_changes"] = _rows(con, "select year, change, name, code from adv_owner_changes where crd = ? "
+                                          "order by year desc limit 20", [crd])
+    if _has(con, "adv_custodians"):
+        out["custodians"] = _rows(con, latest_year("adv_custodians", "order by amount desc nulls last"), [crd, crd])
+    if _has(con, "adv_private_funds"):
+        out["private_funds"] = _rows(con, latest_year("adv_private_funds", "order by gav desc nulls last limit 25"),
+                                     [crd, crd])
+    if _has(con, "adv_wrap_programs"):
+        out["wrap_programs"] = _rows(con, latest_year("adv_wrap_programs"), [crd, crd])
+    if _has(con, "adv_successions"):
+        out["acquisitions"] = _rows(con, "select year, acquired_firm, acquired_crd from adv_successions where crd = ? "
+                                         "order by year desc", [crd])
+    if _has(con, "aum_nowcast"):
+        out["aum_nowcast"] = _one(con, "select * exclude (crd, name, state) from aum_nowcast where crd = ?", [crd])
+    if _has(con, "aum_ratios"):
+        out["ratios"] = _one(con, "select * exclude (crd, name, state) from aum_ratios where crd = ?", [crd])
+    if _has(con, "aum_growth"):
+        out["organic_growth"] = _rows(con, 'select "from", "to", start_aum_m, end_aum_m, organic_pct, organic_m, '
+                                           'organic_pctile from aum_growth where crd = ? order by "to" desc limit 8',
+                                      [crd])
+    if _has(con, "f13_quarters"):
+        out["holdings_13f"] = _rows(con, "select period, value_m, positions, etf_share, top_families, top_holdings "
+                                         "from f13_quarters where crd = ? order by period desc limit 4", [crd])
+    if _has(con, "f5500_ria_plans"):
+        out["retirement_plans"] = _rows(con, "select * exclude (crd) from f5500_ria_plans where crd = ? "
+                                             "order by year desc limit 5", [crd])
+    if _has(con, "brochure_firm_year"):
+        out["brochure"] = _one(con, "select * exclude (crd, firm_name) from brochure_firm_year where crd = ? "
+                                    "order by year desc limit 1", [crd])
+    if _has(con, "employment"):
+        out["current_people"] = con.execute('select count(distinct crd) from employment where firm_crd = ? and '
+                                            '"end" is null', [crd]).fetchone()[0]
+    if _has(con, "teams"):
+        out["teams_joined"] = _rows(con, "select * from teams where to_crd = ? order by last_move desc limit 10", [crd])
+        out["teams_lost"] = _rows(con, "select * from teams where from_crd = ? order by last_move desc limit 10",
+                                  [crd])
+    if _has(con, "events"):
+        out["recent_events"] = _rows(con, "select * from events where firm_crd = ? or from_crd = ? or subject_crd = ? "
+                                          "order by date desc limit 25", [crd, crd, crd])
+    return out
+
+
+def search_people(con, name=None, firm_crd=None, state=None, limit=25):
+    where, p = [], []
+    if name:
+        where.append("p.name ilike ?")
+        p.append(f"%{name}%")
+    if firm_crd:
+        where.append('p.crd in (select crd from employment where firm_crd = ? and "end" is null)')
+        p.append(str(firm_crd))
+    if state:
+        where.append('p.crd in (select crd from employment where upper(branch_state) = ? and "end" is null)')
+        p.append(state.upper())
+    limit = max(1, min(int(limit), 500))
+    w = f"where {' and '.join(where)}" if where else ""
+    people = _rows(con, f"select p.crd, p.name, p.current_firm_crds, p.current_firms, p.exams, p.first_registered "
+                        f"from people p {w} order by p.name limit {limit}", p)
+    total = con.execute(f"select count(*) from people p {w}", p).fetchone()[0]
+    return {"as_of": as_of(con), "total": total, "people": people}
+
+
+def person_profile(con, crd):
+    crd = str(crd)
+    person = _one(con, "select * from people where crd = ?", [crd])
+    if not person:
+        return {"error": f"no person with CRD {crd}"}
+    out = {"as_of": as_of(con), "person": person,
+           "employment": _rows(con, 'select firm_crd, firm_name, start, "end", branch_city, branch_state from '
+                                    'employment where crd = ? order by start desc', [crd])}
+    if _has(con, "adv_roles"):
+        out["roles"] = _rows(con, "select firm_crd, firm_name, role, title, ownership, yrs_at_firm, book_owner from "
+                                  "adv_roles where crd = ?", [crd])
+    if _has(con, "team_members"):
+        out["teams"] = _rows(con, "select t.* from teams t join team_members m using (team_id) where m.crd = ? "
+                                  "order by t.last_move desc", [crd])
+    if _has(con, "formd_recipients"):
+        out["private_placements_sold"] = _rows(con, "select filed, issuer, fund_type, bd_name, states from "
+                                                    "formd_recipients where rep_crd = ? order by filed desc limit 25",
+                                               [crd])
+    if _has(con, "events"):
+        out["events"] = _rows(con, "select * from events where subject_crd = ? order by date desc limit 25", [crd])
+    return out
+
+
+def recent_events(con, since=None, types=None, state=None, firm_crd=None, limit=100):
+    """Events on or after `since` (default: 30 days before the data date)."""
+    if not since:
+        since = (dt.date.fromisoformat(as_of(con)) - dt.timedelta(days=30)).isoformat()
+    where, p = ["cast(date as varchar) >= ?"], [since]
+    if types:
+        where.append(f"type in ({', '.join('?' * len(types))})")
+        p += list(types)
+    if state:
+        where.append("upper(state) = ?")
+        p.append(state.upper())
+    if firm_crd:
+        where.append("(firm_crd = ? or from_crd = ?)")
+        p += [str(firm_crd)] * 2
+    limit = max(1, min(int(limit), 1000))
+    w = " and ".join(where)
+    events = _rows(con, f"select * from events where {w} order by date desc, type limit {limit}", p)
+    total = con.execute(f"select count(*) from events where {w}", p).fetchone()[0]
+    return {"as_of": as_of(con), "since": since, "total": total, "events": events}
