@@ -23,15 +23,30 @@ class _DB:
 
     def __init__(self):
         self.con = None
+        self.opened = None
         self.lock = threading.Lock()
 
     def get(self):
+        data.auto_update()
         with self.lock:
+            path = data.db_path()
+            if self.con is not None and self._stat(path) != self.opened:
+                self.con.close()  # a newer release was swapped in: reopen it
+                self.con = None
             if self.con is None:
-                if not data.db_path().exists():
+                if not path.exists():
                     data.update()
                 self.con = data.connect()
+                self.opened = self._stat(path)
             return self.con.cursor()
+
+    @staticmethod
+    def _stat(path):
+        try:
+            st = path.stat()
+        except OSError:
+            return None
+        return st.st_ino, st.st_mtime_ns
 
     def reset(self):
         with self.lock:

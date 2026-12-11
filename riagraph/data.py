@@ -3,12 +3,21 @@
 RIAGRAPH_DB    use this database file (e.g. one you built with `riagraph release build`)
 RIAGRAPH_HOME  download folder (default ~/.riagraph)
 RIAGRAPH_RELEASE_URL  where releases are served (default: this repo's latest GitHub release)
+RIAGRAPH_NO_AUTO_UPDATE  set to turn off the daily check for a newer release
+RIAGRAPH_GH_TOKEN / GH_TOKEN / GITHUB_TOKEN  used for the default GitHub release while the repo is private
+
+Once a day the CLI and the MCP server compare the release's manifest.json (a few KB) with the installed one; when a
+newer release is out, a detached `riagraph data update --if-newer` downloads it. Queries keep using the old file
+until the new one is swapped in whole.
 """
 
 import gzip
 import json
 import os
 import shutil
+import subprocess
+import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -25,17 +34,72 @@ def db_path():
     return Path(os.environ["RIAGRAPH_DB"]) if os.environ.get("RIAGRAPH_DB") else home() / "riagraph.duckdb"
 
 
+API_LATEST = "https://api.github.com/repos/RIAGraph/ria-graph/releases/latest"
+CHECK_EVERY = 24 * 3600
+STALE_LOCK = 2 * 3600  # a download killed half way leaves its lock; ignore it after this long
+UA = {"User-Agent": "riagraph"}
+
+
+class UpdateBusy(RuntimeError):
+    pass
+
+
+def _token():
+    return next((os.environ[k] for k in ("RIAGRAPH_GH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(k)), None)
+
+
+def _open(url, timeout=60):
+    """Open a release file. With a GitHub token and the default release, go through the API so a private repo works;
+    the token is sent to api.github.com only, never along the redirect to file storage."""
+    tok = _token()
+    if tok and url.startswith(RELEASE_URL + "/"):
+        name = url.rsplit("/", 1)[1]
+        req = urllib.request.Request(API_LATEST, headers={**UA, "Accept": "application/vnd.github+json",
+                                                          "Authorization": f"Bearer {tok}"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            assets = json.loads(r.read())["assets"]
+        asset = next((a for a in assets if a["name"] == name), None)
+        if asset is None:
+            raise FileNotFoundError(f"{name} is not in the latest release")
+        req = urllib.request.Request(asset["url"], headers={**UA, "Accept": "application/octet-stream"})
+        req.add_unredirected_header("Authorization", f"Bearer {tok}")
+        return urllib.request.urlopen(req, timeout=timeout)
+    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout)
+
+
+def _fetch(url, timeout=30):
+    with _open(url, timeout) as r:
+        return r.read()
+
+
 def _get(url, dest):
-    req = urllib.request.Request(url, headers={"User-Agent": "riagraph"})
-    with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as fh:
+    with _open(url) as r, open(dest, "wb") as fh:
         shutil.copyfileobj(r, fh, 1 << 20)
+
+
+def _base(base_url=None):
+    return (base_url or os.environ.get("RIAGRAPH_RELEASE_URL") or RELEASE_URL).rstrip("/")
+
+
+def _lock():
+    p = home() / "update.lock"
+    if p.exists() and time.time() - p.stat().st_mtime > STALE_LOCK:
+        p.unlink(missing_ok=True)
+    try:
+        fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise UpdateBusy("another download is already running") from None
+    os.write(fd, str(os.getpid()).encode())
+    os.close(fd)
+    return p
 
 
 def update(base_url=None):
     """Download the latest release into RIAGRAPH_HOME (atomic: a failed download leaves the old copy in place)."""
-    base = (base_url or os.environ.get("RIAGRAPH_RELEASE_URL") or RELEASE_URL).rstrip("/")
+    base = _base(base_url)
     h = home()
     h.mkdir(parents=True, exist_ok=True)
+    lock = _lock()
     tmp_gz, tmp_db = h / "download.duckdb.gz.part", h / "download.duckdb.part"
     try:
         _get(f"{base}/manifest.json", h / "manifest.json.part")
@@ -45,9 +109,48 @@ def update(base_url=None):
         os.replace(tmp_db, h / "riagraph.duckdb")
         os.replace(h / "manifest.json.part", h / "manifest.json")
     finally:
-        for p in (tmp_gz, tmp_db, h / "manifest.json.part"):
+        for p in (tmp_gz, tmp_db, h / "manifest.json.part", lock):
             p.unlink(missing_ok=True)
     return json.loads((h / "manifest.json").read_text())
+
+
+def newer_release(base_url=None):
+    """The release's manifest if it was built after the installed one, else None."""
+    local = home() / "manifest.json"
+    mine = json.loads(local.read_text()) if local.exists() else {}
+    remote = json.loads(_fetch(f"{_base(base_url)}/manifest.json"))
+    return remote if (remote.get("built") or "") > (mine.get("built") or "") else None
+
+
+def update_if_newer(base_url=None):
+    if newer_release(base_url) is None:
+        return {"updated": False, "reason": "already the latest release"}
+    return update(base_url)
+
+
+def _spawn_update():
+    subprocess.Popen([sys.executable, "-m", "riagraph.cli", "data", "update", "--if-newer"],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def auto_update():
+    """At most once a day, start a detached check-and-download. Never blocks and never raises: a query must not
+    wait on, or fail because of, the network. Off for RIAGRAPH_DB files and before the first install."""
+    try:
+        if os.environ.get("RIAGRAPH_NO_AUTO_UPDATE") or os.environ.get("RIAGRAPH_DB"):
+            return
+        h = home()
+        stamp = h / "last_check"
+        if not (h / "riagraph.duckdb").exists():
+            return
+        if stamp.exists() and time.time() - stamp.stat().st_mtime < CHECK_EVERY:
+            return
+        stamp.touch()
+        os.utime(stamp)
+        _spawn_update()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def connect(path=None):
@@ -69,4 +172,5 @@ def status():
         con.close()
     return {"path": str(p), "installed": True, "as_of": meta.get("as_of"), "built": meta.get("built"),
             "tables": tables, "size_mb": round(p.stat().st_size / 1e6, 1),
+            "updating": (home() / "update.lock").exists(),
             "freshness": "Free release: rebuilt monthly. Daily data is on the hosted tier."}

@@ -1,7 +1,7 @@
 """riagraph command.
 
   riagraph mcp                      run the MCP server over stdio (what agents connect to)
-  riagraph data status|update       show / download the monthly release
+  riagraph data status|update [--if-newer]   show / download the monthly release (checked daily on its own)
   riagraph query "SELECT ..."       run read-only SQL against it, print JSON
   riagraph chart "SELECT ..."       chart a query: text chart here, full chart in the browser
   riagraph release build [--data data] [--out data/release/<date>]   build a release from pipeline outputs
@@ -27,12 +27,15 @@ def main(argv=None):
     if not argv or argv[0] in ("-h", "--help"):
         print(banner.screen(_status(), color=banner.color_mode()))
         if not argv:
+            from riagraph import data
+            data.auto_update()
             return
     ap = argparse.ArgumentParser(prog="riagraph", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("mcp")
     d = sub.add_parser("data")
     d.add_argument("action", choices=["status", "update"])
+    d.add_argument("--if-newer", action="store_true", help="download only if the release is newer than yours")
     q = sub.add_parser("query")
     q.add_argument("sql")
     q.add_argument("--limit", type=int, default=200)
@@ -56,8 +59,16 @@ def main(argv=None):
         server.main()
         return
     from riagraph import data
+    if a.cmd in ("chart", "query"):
+        data.auto_update()
     if a.cmd == "data":
-        out = data.status() if a.action == "status" else data.update()
+        if a.action == "status":
+            out = data.status()
+        else:
+            try:
+                out = data.update_if_newer() if a.if_newer else data.update()
+            except data.UpdateBusy as e:
+                out = {"updated": False, "reason": str(e)}
     elif a.cmd == "chart":
         from riagraph import charts
         con = data.connect()

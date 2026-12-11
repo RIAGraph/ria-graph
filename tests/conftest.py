@@ -107,3 +107,9 @@ def built_db(data_root, tmp_path):
     out = tmp_path / "release"
     release.build(data_root, out)
     return out / "riagraph.duckdb"
+
+
+@pytest.fixture(autouse=True)
+def _no_auto_update(monkeypatch):
+    """Tests never start a background download (test_autoupdate.py turns it back on with a fake spawn)."""
+    monkeypatch.setenv("RIAGRAPH_NO_AUTO_UPDATE", "1")
