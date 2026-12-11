@@ -44,6 +44,7 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 | `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |
 | `team_moves` | Teams that moved together, by receiving firm state, AUM, date or one firm (joined/left), with member names |
 | `chart` | Charts any read-only query: returns a text chart for the chat and opens an interactive chart in the browser |
+| `export_csv` | Saves every row of a query as a CSV file, for Clay, Apollo, Sheets or Excel |
 | `describe_tables` / `sql` | Schema and units of all 34 tables, then read-only DuckDB SQL |
 | `data_status` / `update_data` | Dataset date and location; download the latest release |
 
@@ -64,6 +65,16 @@ riagraph chart "select year, size_band, organic_pct_median from aum_industry whe
 - **Chart kind:** `--kind` picks `line`, `area`, `bar`, `hbar` or `scatter`. Left out, it's a line for years and dates, ranked bars for names, and a scatter for two numbers.
 - **No browser:** `--no-open` or `RIAGRAPH_NO_OPEN=1` writes the HTML file without opening it.
 - **Offline:** the browser chart loads Vega from jsDelivr. Without internet you still get the data table.
+
+### Export to Clay, Apollo or a spreadsheet
+
+Ask your agent for a list ("export SEC RIAs in Colorado over $500M to CSV") and it saves the file to `~/.riagraph/exports/`. From the shell:
+
+```sh
+riagraph query "select crd, name, city, state, aum_m, website from firms where state='CO' and aum_m > 500" --csv -o colorado.csv
+```
+
+`--csv` writes every row (no cap) to the file, or to stdout without `-o`. Import the file into Clay, Apollo, Google Sheets or Excel.
 
 Run `riagraph` with no arguments to see the data date and example commands.
 
