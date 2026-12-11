@@ -36,7 +36,9 @@ class Table:
 TABLES = [
     Table("firms", "Every firm in today's IAPD feeds (SEC, state and exempt reporting advisers): name, kind "
           "(sec|state|era), registration date, last ADV filing, AUM ($M, as last filed), staff, advisors, main office "
-          "city/state, website (the firm's own site from its current Form ADV), websites (every site listed there, "
+          "city/state/country, state_source (main_office, or when IAPD withholds a home office, first found of: "
+          "state_regulator = its only state registration, adv_filing = latest ADV filing, advisor_branches = most "
+          "reps' branch state, mailing_address; empty state = foreign or unknown), website (the firm's own site from its current Form ADV), websites (every site listed there, "
           "space-separated; often includes affiliates)."),
     Table("people", "Every registered representative in the IAPD feeds: CRD, name, exams, first registration date, "
           "current firms."),
@@ -223,11 +225,15 @@ def _build_core(con, data_root):
     firms = _gz_json(snap / "firms.json.gz")
     web = _websites(data_root, {crd: f.get("name") for crd, f in firms.items()})
     _write_rows(con, "firms", ["crd", "name", "kind", "registered", "last_filed", "aum_m", "staff", "advisors", "city",
-                               "state", "website", "websites"],
+                               "state", "country", "website", "websites"],
                 ([crd, f.get("name"), f.get("kind"), f.get("reg_dt"), f.get("filed"), f.get("aum_m"), f.get("staff"),
-                  f.get("advisors"), f.get("city"), f.get("state"), *web.get(crd, (None, None))]
+                  f.get("advisors"), f.get("city"), f.get("state"), f.get("country"), *web.get(crd, (None, None))]
                  for crd, f in firms.items()),
                 {"aum_m": "DOUBLE", "staff": "INTEGER", "advisors": "INTEGER"})
+    regs = {crd: f.get("reg_states") or [] for crd, f in firms.items()}
+    _write_rows(con, "_firm_addr", ["crd", "mail_state", "reg_state"],
+                ([crd, f.get("mail_state"), regs[crd][0] if f.get("kind") == "state" and len(regs[crd]) == 1 else None]
+                 for crd, f in firms.items()), {})
     built = ["firms"]
     if not (snap / "people.json.gz").exists():
         return built
@@ -267,6 +273,29 @@ def _build_core(con, data_root):
     return built + ["people", "employment"]
 
 
+def _fill_state(con):
+    have = {r[0] for r in con.execute("select table_name from information_schema.tables").fetchall()}
+    con.execute("alter table firms add column state_source varchar")
+    con.execute("update firms set state = nullif(trim(state), ''), country = nullif(trim(country), '')")
+    con.execute("update firms set state_source = 'main_office' where state is not null")
+    # most accurate first, as measured against firms whose main office is known: regulator 99.3%, ADV filing 99.2%,
+    # reps' branches 97.3%, mailing address 87.8%
+    fills = [("state_regulator", "select crd, reg_state st from _firm_addr where reg_state is not null")]
+    if "aum_reports" in have:
+        fills.append(("adv_filing", "select crd, first(state order by as_of desc, filed desc) st from aum_reports "
+                                    "where coalesce(state, '') <> '' group by crd"))
+    fills += [("advisor_branches",
+               "select crd, first(st order by n desc, st) st from (select firm_crd crd, branch_state st, count(*) n "
+               "from employment where \"end\" is null and coalesce(branch_state, '') <> '' group by all) group by crd"),
+              ("mailing_address", "select crd, mail_state st from _firm_addr where coalesce(mail_state, '') <> ''")]
+    for source, sql in fills:
+        con.execute(f"update firms set state = s.st, state_source = '{source}' from ({sql}) s "
+                    "where s.crd = firms.crd and firms.state is null "
+                    "and coalesce(firms.country, 'United States') = 'United States'")
+    con.execute("update firms set country = 'United States' where country is null and state is not null")
+    con.execute("drop table _firm_addr")
+
+
 def build(data_root, out_dir, log=print):
     data_root, out_dir = Path(data_root), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -292,6 +321,8 @@ def build(data_root, out_dir, log=print):
             _load_csv(con, t, p)
             sources[t.name] = str(p.relative_to(data_root))
             log(f"{t.name}: {p.relative_to(data_root)}")
+        if "firms" in sources:
+            _fill_state(con)
         counts = {n: con.execute(f"select count(*) from {n}").fetchone()[0] for n in sources}
         con.execute("create table _tables(name varchar, rows bigint, description varchar, source varchar)")
         con.executemany("insert into _tables values (?, ?, ?, ?)",

@@ -12,7 +12,8 @@ SEC_XML = """<?xml version="1.0" encoding="ISO-8859-1"?>
 <Firm><Info FirmCrdNb="100" BusNm="ACME WEALTH" LegalNm="ACME WEALTH LLC"/><MainAddr City="AUSTIN" State="TX"/>
 <Rgstn FirmType="Registered" St="APPROVED" Dt="2026-11-20"/><Filing Dt="2026-11-20"/>
 <FormInfo><Part1A><Item5A TtlEmp="5"/><Item5B Q5B1="3"/><Item5F Q5F2C="200000000"/></Part1A></FormInfo></Firm>
-<Firm><Info FirmCrdNb="200" BusNm="ERA FUND MGR"/><MainAddr City="NY" State="NY"/>
+<Firm><Info FirmCrdNb="200" BusNm="ERA FUND MGR"/><MainAddr City="LONDON" Cntry="United Kingdom"/>
+<MailingAddr City="LONDON" State="" Cntry="United Kingdom"/>
 <Rgstn FirmType="ERA" St="ACTIVE" Dt="2019-01-01"/><Filing Dt="2026-03-01"/>
 <FormInfo><Part1A><Item5F/></Part1A></FormInfo></Firm>
 </Firms></IAPDFirmSECReport>"""
@@ -22,6 +23,10 @@ STATE_XML = """<?xml version="1.0" encoding="ISO-8859-1"?>
 <Firm><Info FirmCrdNb="300" BusNm="SMALL RIA"/><MainAddr City="RENO" State="NV"/>
 <StateRgstn><Rgltrs><Rgltr Cd="NV" St="APPROVED" Dt="2026-10-02"/><Rgltr Cd="CA" St="APPROVED" Dt="2026-11-01"/></Rgltrs></StateRgstn>
 <Filing Dt="2026-11-01"/></Firm>
+<Firm><Info FirmCrdNb="400" BusNm="HOME OFFICE RIA"/><MainAddr PhNb="555"/>
+<MailingAddr City="BOISE" State="ID" Cntry="United States"/>
+<StateRgstn><Rgltrs><Rgltr Cd="ID" St="APPROVED" Dt="2021-01-01"/><Rgltr Cd="OR" St="ACTIVE" Dt="2021-02-01"/>
+<Rgltr Cd="WA" St="TERMREQUEST" Dt="2021-03-01"/></Rgltrs></StateRgstn><Filing Dt="2026-01-01"/></Firm>
 </Firms></IAPDFirmStateReport>"""
 
 INDVL_XML = """<?xml version="1.0" encoding="ISO-8859-1"?>
@@ -53,9 +58,21 @@ def test_parse_firms(tmp_path):
     f = _write(tmp_path)
     firms = ev.parse_firms(f["iapd_firms_sec"], "sec") | ev.parse_firms(f["iapd_firms_state"], "state")
     assert firms["100"] == {"name": "ACME WEALTH", "kind": "sec", "reg_dt": "2026-11-20", "filed": "2026-11-20",
-                            "aum_m": 200.0, "staff": 5, "advisors": 3, "city": "AUSTIN", "state": "TX"}
+                            "aum_m": 200.0, "staff": 5, "advisors": 3, "city": "AUSTIN", "state": "TX",
+                            "country": "", "mail_state": "", "reg_states": []}
     assert firms["200"]["kind"] == "era" and firms["200"]["aum_m"] is None
     assert firms["300"]["kind"] == "state" and firms["300"]["reg_dt"] == "2026-10-02"
+    assert firms["300"]["reg_states"] == ["CA", "NV"]
+
+
+def test_parse_firms_withheld_and_foreign_addresses(tmp_path):
+    f = _write(tmp_path)
+    firms = ev.parse_firms(f["iapd_firms_sec"], "sec") | ev.parse_firms(f["iapd_firms_state"], "state")
+    home = firms["400"]  # private-residence rule: main office withheld, mailing address kept
+    assert (home["state"], home["mail_state"], home["country"]) == ("", "ID", "United States")
+    assert home["reg_states"] == ["ID", "OR"]  # live registrations only
+    era = firms["200"]
+    assert (era["state"], era["mail_state"], era["country"]) == ("", "", "United Kingdom")
 
 
 def test_parse_people(tmp_path):

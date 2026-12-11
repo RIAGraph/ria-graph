@@ -66,3 +66,52 @@ def test_every_spec_column_is_documented():
 def test_compressed_artifact(built_db):
     gz = built_db.parent / "riagraph.duckdb.gz"
     assert gz.exists() and gzip.decompress(gz.read_bytes()) == built_db.read_bytes()
+
+
+def test_firm_state_fallback(data_root, tmp_path):
+    """Main office withheld (private residence) or foreign: fill state from other filings, most accurate first
+    (matched against firms with a known office: regulator 99.3%, ADV filing 99.2%, reps' branches 97.3%, mailing
+    address 87.8%), and say where it came from."""
+    from conftest import _csv, _json_gz
+    snap = data_root / "events" / "snapshot"
+    firms = json.loads(gzip.decompress((snap / "firms.json.gz").read_bytes()))
+    base = {"kind": "state", "reg_dt": None, "filed": None, "aum_m": None, "staff": None, "advisors": None,
+            "city": "", "state": ""}
+    firms.update({
+        "300": {**base, "name": "MAIL RIA", "country": "United States", "mail_state": "ID", "reg_states": []},
+        "400": {**base, "name": "BRANCH RIA", "mail_state": "ID", "reg_states": []},
+        "500": {**base, "name": "REGULATOR RIA", "mail_state": "ID", "reg_states": ["OR"]},
+        "501": {**base, "name": "TWO REGULATORS", "mail_state": "", "reg_states": ["OR", "WA"]},
+        "502": {**base, "kind": "sec", "name": "SEC NOTICE ONLY", "mail_state": "", "reg_states": ["OR"]},
+        "600": {**base, "kind": "sec", "name": "ADV RIA", "mail_state": "ID", "reg_states": []},
+        "700": {**base, "kind": "era", "name": "LONDON FUND", "country": "United Kingdom", "mail_state": "",
+                "reg_states": []},
+    })
+    _json_gz(snap / "firms.json.gz", firms)
+    people = json.loads(gzip.decompress((snap / "people.json.gz").read_bytes()))
+    people.update({c: {"name": f"REP {c}", "cur": {"400": ["2020-01-01", "BRANCH RIA"]}} for c in ("41", "42", "43")})
+    _json_gz(snap / "people.json.gz", people)
+    reps_p = next(data_root.glob("iapd/*/reps.jsonl.gz"))
+    reps = gzip.decompress(reps_p.read_bytes()).decode().splitlines()
+    reps += [json.dumps({"crd": c, "spells": [["400", "2020-01-01", None]], "branch": {"400": ["X", st]},
+                         "exams": [], "first": "2020-01-01"}) for c, st in (("41", "NV"), ("42", "NV"), ("43", "UT"))]
+    reps_p.write_bytes(gzip.compress("\n".join(reps).encode()))
+    _csv(data_root / "aum" / "2026-01-15" / "reports.csv.gz",
+         ["crd", "name", "state", "as_of", "filed", "aum_m", "accounts", "clients", "indiv_share", "fund_share",
+          "disc_share"],
+         [["600", "ADV RIA", "FL", "2023-12-31", "2024-03-01", "10", "", "", "", "", ""],
+          ["600", "ADV RIA", "GA", "2024-12-31", "2025-03-01", "12", "", "", "", "", ""]])
+    out = tmp_path / "rel2"
+    release.build(data_root, out)
+    db = out / "riagraph.duckdb"
+    got = {r[0]: r[1:] for r in q(db, "select crd, state, state_source, country from firms")}
+    assert got["100"] == ("CO", "main_office", "United States")
+    assert got["300"] == ("ID", "mailing_address", "United States")
+    assert got["400"] == ("NV", "advisor_branches", "United States")  # reps' branches beat the mailing address
+    assert got["500"] == ("OR", "state_regulator", "United States")  # most accurate source wins
+    assert got["501"] == (None, None, None)  # two regulators: no guess
+    assert got["502"] == (None, None, None)  # SEC firms' state lists are notice filings, not offices
+    assert got["600"] == ("GA", "adv_filing", "United States")  # latest filing
+    assert got["700"] == (None, None, "United Kingdom")
+    assert {"mail_state", "reg_states"}.isdisjoint(cols(db, "firms"))
+    assert "_firm_addr" not in {r[0] for r in q(db, "select table_name from information_schema.tables")}

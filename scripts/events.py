@@ -40,6 +40,7 @@ MOVE_DAYS = 90
 LOOKBACK_DAYS = 120  # filings land late: re-scan this far back each run, new keys only
 BACKFILL_SINCE = "2025-01-01"
 AUM_JUMP = 0.25
+LIVE_REG = ("APPROVED", "ACTIVE")
 FIELDS = ["date", "type", "subject_crd", "subject_name", "firm_crd", "firm_name", "from_crd", "from_name",
           "city", "state", "detail"]
 
@@ -56,14 +57,20 @@ def _int(s):
     return int(x) if x is not None else None
 
 
+def _a(el, k):
+    return (el.get(k) or "").strip() if el is not None else ""
+
+
 def parse_firms(path, feed):
-    """IAPD firm feed (.xml.gz) -> {crd: {name, kind sec|era|state, reg_dt, filed, aum_m, staff, advisors, city, state}}."""
+    """IAPD firm feed (.xml.gz) -> {crd: {name, kind sec|era|state, reg_dt, filed, aum_m, staff, advisors, city, state,
+    country, mail_state, reg_states}}. reg_states: state regulators with a live registration (for SEC firms these
+    are notice filings, not offices)."""
     out = {}
     with gzip.open(path) as fh:
         for _, el in ET.iterparse(fh):
             if el.tag != "Firm":
                 continue
-            info, addr = el.find("Info"), el.find("MainAddr")
+            info, addr, mail = el.find("Info"), el.find("MainAddr"), el.find("MailingAddr")
             if feed == "sec":
                 rg = el.find("Rgstn")
                 kind = "era" if rg is not None and rg.get("FirmType") == "ERA" else "sec"
@@ -83,8 +90,12 @@ def parse_firms(path, feed):
                 "name": (info.get("BusNm") or info.get("LegalNm") or "").strip(), "kind": kind, "reg_dt": reg_dt,
                 "filed": fil.get("Dt") if fil is not None else None, "aum_m": aum / 1e6 if aum is not None else None,
                 "staff": _int(attr("Item5A", "TtlEmp")), "advisors": _int(attr("Item5B", "Q5B1")),
-                "city": (addr.get("City") or "").strip() if addr is not None else "",
-                "state": (addr.get("State") or "").strip() if addr is not None else ""}
+                "city": _a(addr, "City"), "state": _a(addr, "State"),
+                # IAPD withholds a main office that is a private residence; these back the release's state fallback
+                "country": _a(addr, "Cntry") or _a(mail, "Cntry"),
+                "mail_state": _a(mail, "State") if _a(mail, "Cntry") in ("", "United States") else "",
+                "reg_states": sorted({r.get("Cd") for r in el.findall("StateRgstn/Rgltrs/Rgltr")
+                                      if r.get("Cd") and r.get("St") in LIVE_REG})}
             el.clear()
     return out
 
