@@ -1,0 +1,95 @@
+# RIAGraph
+
+Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day. Everything is built from free public filings (SEC, FINRA/IAPD, DOL) with plain Python scripts that you run on your own machine.
+
+It answers questions like:
+- Which advisors changed firms this week, and did they move as a team?
+- Who owns this RIA, and when did ownership change?
+- Which custodian, private-fund administrator or wrap sponsor does a firm use?
+- How fast is a firm growing once market returns are taken out, compared with its peers?
+- What's in a firm's 13F, and which ETF families does it hold?
+- What is a given advisor's work email? Found on the firm's own site, or guessed and then verified.
+
+## Setup
+
+```sh
+python3.11 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+export SEC_UA="YourCompany you@yourcompany.com"   # the SEC requires a declared User-Agent
+```
+
+`pdftotext` (poppler) is needed for Form ADV and brochure PDFs: `brew install poppler` or `apt install poppler-utils`.
+
+All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit of 10 requests per second; the scripts throttle themselves.
+
+## Datasets
+
+| Script | What you get | Source |
+|---|---|---|
+| `iapd.py` | Every registered rep's job history (`snapshot`), firm AUM and staff history since 2014 (`firm-history`) | IAPD compilation feeds, SEC monthly RIA files |
+| `events.py` | Daily events: new registrations, withdrawals, advisor moves/joins/departures, SEC↔state switches, name changes, 25%+ AUM changes | IAPD feeds, diffed day over day |
+| `teams.py` | Groups of advisors who moved between the same two firms together | IAPD job history |
+| `adv_fetch.py` + `adv_schedules.py` | Owners (Schedules A/B) and ownership changes, officer/owner/advisor roles, custodians (5K3), private funds with auditor/administrator/custodian/prime broker (7B1), wrap programs (5I2), offices (1F), successions | SEC bulk Form ADV 2011–2024 + each firm's current ADV PDF |
+| `aum_model.py` | AUM nowcast between filings, organic growth (net of market), peer growth percentile, ratios (AUM per advisor, clients per advisor, average account, HNW share) | SEC RIA files, FRED, Ken French data library |
+| `thirteenf.py` | Per RIA per quarter: 13F value, positions, ETF/stock/option mix, top ETF families, new/closed positions | SEC Form 13F data sets |
+| `form_d.py` | Private offerings since 2008: issuers, broker-dealers and reps paid to sell them, executives, links to RIAs | SEC Form D data sets |
+| `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them | DOL Form 5500 |
+| `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
+
+### Typical order
+
+```sh
+.venv/bin/python scripts/iapd.py snapshot                # rep job histories -> data/iapd/<date>/
+.venv/bin/python scripts/iapd.py firm-history            # SEC firm AUM/staff cache
+.venv/bin/python scripts/events.py run                   # first run backfills; then run daily (scripts/events_refresh.sh)
+.venv/bin/python scripts/teams.py build --out data/teams/$(date +%F)
+
+# Form ADV: bulk history (two zips, ~3 GB) + current PDFs (~2 h for all ~37k firms, resumable)
+mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
+  for p in 1 2; do curl -A "$SEC_UA" -O https://www.sec.gov/files/adv-filing-data-20111105-20241231-part$p.zip; done && cd -
+.venv/bin/python scripts/adv_fetch.py run --workers 8
+.venv/bin/python scripts/adv_schedules.py build --current data/raw/adv_current/$(date +%F) --out data/adv/$(date +%F)
+
+.venv/bin/python scripts/aum_model.py fetch && .venv/bin/python scripts/aum_model.py build --out data/aum/$(date +%F)
+.venv/bin/python scripts/thirteenf.py fetch && .venv/bin/python scripts/thirteenf.py build --out data/13f/$(date +%F)
+.venv/bin/python scripts/form_d.py fetch && .venv/bin/python scripts/form_d.py build
+.venv/bin/python scripts/form5500.py fetch && .venv/bin/python scripts/form5500.py build
+```
+
+Each script's docstring (`python scripts/<name>.py --help`) lists its outputs and options.
+
+## Finding contact emails (bring your own keys)
+
+`enrich.py` finds advisors' work emails from public data:
+
+1. It takes the firm's website from its Form ADV.
+2. It crawls that site (`crawl_emails.py`, which respects robots.txt).
+3. It learns the firm's email format from addresses that match the firm's own registered reps.
+4. Reps with nothing found get the three most common formats tried against an email verifier. The one address the verifier accepts is kept.
+
+```sh
+.venv/bin/python scripts/enrich.py sample --n 500 --adv data/raw/adv_current/<date> --roles data/adv/<date>/roles.csv.gz --out data/enrich/test
+.venv/bin/python scripts/crawl_emails.py --targets data/enrich/test/targets.csv --out data/enrich/test/crawl
+.venv/bin/python scripts/enrich.py build --dir data/enrich/test [--truth emails_you_already_have.csv]
+MILLIONVERIFIER_API_KEY=... .venv/bin/python scripts/enrich.py probe --dir data/enrich/test
+```
+
+**Accuracy**, from a 500-firm test against an independent set of known emails:
+- Emails found on firm sites matched 96% of the time.
+- Verified guesses matched 97% of the time, and covered about 45% of reps with nothing on the site.
+- About a fifth of firms use catch-all mail servers, which a verifier can't check.
+
+Verification uses your own MillionVerifier key. More providers (Apollo, Clay, Hunter and others) are planned the same way: you supply your own key and account.
+
+## Tests
+
+```sh
+.venv/bin/python -m pytest -q
+ruff check .
+```
+
+## License
+
+AGPL-3.0. You can use, change and self-host it. If you run a modified version as a service for others, you must publish your changes under the same license. A hosted version and a commercial license are available from Pythia Digital LLC.
+
+The source data are public records. This project is not affiliated with the SEC, FINRA or the DOL. Check each source's terms before you use the data commercially.
