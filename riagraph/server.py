@@ -14,7 +14,8 @@ moves and teams that moved together. Built from public SEC/IAPD/DOL filings; the
 Start with search_firms / search_people to get CRD numbers, then firm_profile / person_profile.
 recent_events lists advisor moves, new registrations, AUM changes; team_moves lists teams that moved together.
 Prefer these tools: they answer in one call. For anything else, call describe_tables once,
-then write DuckDB SQL with the sql tool. Every answer carries as_of (the data date): say it when you report."""
+then write DuckDB SQL with the sql tool. When a trend, ranking or comparison would read better as a picture,
+or the user asks for a chart/graph, use the chart tool. Every answer carries as_of (the data date): say it when you report."""
 
 
 class _DB:
@@ -119,7 +120,22 @@ def build_server():
         return run(queries.team_moves, state=state, min_aum_m=min_aum_m, since=since, firm_crd=firm_crd,
                    direction=direction, limit=limit)
 
+    @srv.tool()
+    def chart(query: str, kind: str | None = None, x: str | None = None, y: str | None = None,
+              series: str | None = None, title: str | None = None) -> dict[str, Any]:
+        """Chart a read-only DuckDB SELECT. Opens an interactive chart in the user's browser and returns text_chart.
+
+        Put text_chart in your reply inside a ``` code block (it is the chart, drawn in Unicode blocks), then
+        give the HTML path. Columns: x = labels or years/dates (default first column), y = the number (default
+        first numeric column), optional series = a column that splits lines/bars by color.
+        kind: line or area (over years/dates), hbar (ranked names, the usual pick), bar, scatter (two numbers).
+        Default: line for years/dates, hbar for names. Order and LIMIT the rows in SQL (top 15-30 reads best).
+        """
+        from riagraph import charts
+        return run(charts.make_chart, query, kind=kind, x=x, y=y, series=series, title=title)
+
     return srv
+
 
 
 def main():

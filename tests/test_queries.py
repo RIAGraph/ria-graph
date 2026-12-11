@@ -122,3 +122,32 @@ def test_mcp_server_lists_and_calls_tools(built_db, monkeypatch):
             "search_people", "person_profile", "recent_events", "team_moves"} <= names
     assert not res.is_error
     assert res.structured_content["firms"][0]["crd"] == "200"
+
+
+def test_mcp_chart_tool(built_db, tmp_path, monkeypatch):
+    from mcp import Client
+
+    from riagraph import server
+    monkeypatch.setenv("RIAGRAPH_DB", str(built_db))
+    monkeypatch.setenv("RIAGRAPH_HOME", str(tmp_path))
+    monkeypatch.setenv("RIAGRAPH_NO_OPEN", "1")
+
+    async def go():
+        async with Client(server.build_server()) as c:
+            assert "chart" in {t.name for t in (await c.list_tools()).tools}
+            return await c.call_tool("chart", {"query": "select name, aum_m from firms order by 2 desc"})
+
+    res = asyncio.run(go())
+    assert not res.is_error
+    out = res.structured_content
+    assert out["kind"] == "hbar" and "ACME WEALTH" in out["text_chart"] and out["opened_in_browser"] is False
+
+
+def test_cli_chart(built_db, tmp_path, monkeypatch, capsys):
+    from riagraph import cli
+    monkeypatch.setenv("RIAGRAPH_DB", str(built_db))
+    monkeypatch.setenv("RIAGRAPH_HOME", str(tmp_path))
+    cli.main(["chart", "select state, count(*) n from firms group by 1 order by 1", "--no-open", "--title", "Firms"])
+    out = capsys.readouterr().out
+    assert out.startswith("Firms  (data as of 2026-01-15)")
+    assert "CO" in out and "TX" in out and "→ " + str(tmp_path / "charts") in out

@@ -6,6 +6,9 @@
   For anything else, call `describe_tables` once, then `sql` (DuckDB dialect, read-only).
 - Units: `_m` = $ millions, `_b` = $ billions, `_k` = $ thousands, other money columns are dollars. CRDs are text.
   In `adv_*` tables, `year='current'` is the live Form ADV filing.
+- For trends, rankings or comparisons, or whenever the user asks for a chart or graph, use `chart`. It takes SQL with
+  x first and the number second; order and LIMIT the rows (15–30 read best). Put its `text_chart` in your reply in a
+  code block, and give the HTML `path`.
 - Every answer includes `as_of` (the data date). Report it. The free release is monthly.
 - `aum_m` in `firms` is the last filed figure. `aum_nowcast.nowcast_m` is today's estimate.
 - In `teams` and `events`, `city` and `state` are where the advisor landed, not the firm's headquarters.

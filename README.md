@@ -41,10 +41,29 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 | `search_people` / `person_profile` | Reps by name, firm or state; job history, role and ownership, team moves, private placements sold |
 | `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |
 | `team_moves` | Teams that moved together, by receiving firm state, AUM, date or one firm (joined/left), with member names |
+| `chart` | Charts any read-only query: returns a text chart for the chat and opens an interactive chart in the browser |
 | `describe_tables` / `sql` | Schema and units of all 34 tables, then read-only DuckDB SQL |
 | `data_status` / `update_data` | Dataset date and location; download the latest release |
 
 To use a release you built yourself, set `RIAGRAPH_DB=/path/to/riagraph.duckdb`.
+
+### Charts
+
+Ask for a chart ("chart total RIA AUM by year") or run one from the shell:
+
+```sh
+riagraph chart "select year, end_aum_b from aum_industry where size_band='all' order by 1"
+riagraph chart "select year, size_band, organic_pct_median from aum_industry where size_band<>'all'" --series size_band
+```
+
+- **Two outputs:** a Unicode text chart for the terminal and chat, and a self-contained HTML chart. The HTML is a dark Vega-Lite page with hover values and PNG/SVG export, plus the data table underneath.
+- **Where the files go:** `~/.riagraph/charts/`.
+- **Defaults:** the first column is the label/x, the first numeric column is y, and `--series` splits the data by color.
+- **Chart kind:** `--kind` picks `line`, `area`, `bar`, `hbar` or `scatter`. Left out, it's a line for years and dates, ranked bars for names, and a scatter for two numbers.
+- **No browser:** `--no-open` or `RIAGRAPH_NO_OPEN=1` writes the HTML file without opening it.
+- **Offline:** the browser chart loads Vega from jsDelivr. Without internet you still get the data table.
+
+Run `riagraph` with no arguments to see the data date and example commands.
 
 ## Build the data yourself
 

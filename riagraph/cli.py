@@ -3,6 +3,7 @@
   riagraph mcp                      run the MCP server over stdio (what agents connect to)
   riagraph data status|update       show / download the monthly release
   riagraph query "SELECT ..."       run read-only SQL against it, print JSON
+  riagraph chart "SELECT ..."       chart a query: text chart here, full chart in the browser
   riagraph release build [--data data] [--out data/release/<date>]   build a release from pipeline outputs
 """
 
@@ -12,7 +13,21 @@ import sys
 from datetime import date
 
 
+def _status():
+    from riagraph import data
+    try:
+        return data.status()
+    except Exception:  # noqa: BLE001 - a broken file still shows the banner, with the hint to update
+        return {"installed": False}
+
+
 def main(argv=None):
+    from riagraph import banner
+    argv = sys.argv[1:] if argv is None else argv
+    if not argv or argv[0] in ("-h", "--help"):
+        print(banner.screen(_status(), color=banner.color_mode()))
+        if not argv:
+            return
     ap = argparse.ArgumentParser(prog="riagraph", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("mcp")
@@ -21,6 +36,15 @@ def main(argv=None):
     q = sub.add_parser("query")
     q.add_argument("sql")
     q.add_argument("--limit", type=int, default=200)
+    c = sub.add_parser("chart")
+    c.add_argument("sql")
+    c.add_argument("--kind", choices=["bar", "hbar", "line", "area", "scatter"],
+                   help="default: line for years/dates, hbar for names, scatter for two numbers")
+    c.add_argument("--x", help="label / x column (default: first column)")
+    c.add_argument("--y", help="number column (default: first numeric column after x)")
+    c.add_argument("--series", help="column that splits the data into colored series")
+    c.add_argument("--title")
+    c.add_argument("--no-open", action="store_true", help="write the HTML file but don't open the browser")
     r = sub.add_parser("release")
     r.add_argument("action", choices=["build"])
     r.add_argument("--data", default="data")
@@ -34,6 +58,16 @@ def main(argv=None):
     from riagraph import data
     if a.cmd == "data":
         out = data.status() if a.action == "status" else data.update()
+    elif a.cmd == "chart":
+        from riagraph import charts
+        con = data.connect()
+        out = charts.make_chart(con, a.sql, kind=a.kind, x=a.x, y=a.y, series=a.series, title=a.title,
+                                open_browser=not a.no_open)
+        if "error" not in out:
+            print(f"{out['title']}  (data as of {out['as_of']})\n")
+            print(out["text_chart"])
+            print(f"\n→ {out['path']}")
+            return
     elif a.cmd == "query":
         from riagraph import queries
         con = data.connect()
