@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/banner.svg" alt="RIAGraph" width="720"></p>
+
 # RIAGraph
 
 Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day. Everything is built from free public filings (SEC, FINRA/IAPD, DOL) with plain Python scripts that you run on your own machine.

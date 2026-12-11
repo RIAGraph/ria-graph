@@ -117,3 +117,35 @@ def screen(status, color=None):
         out.append("  " + paint(cmd, ACCENT))
     out.append("")
     return "\n".join(out)
+
+
+def svg(text="RIAGRAPH", cell=(12, 24), pad=(36, 30)):
+    """The same wordmark as an SVG for the README: one rect per terminal pixel, 7/8 tall for the scanline gap."""
+    grid = _pixels(text, shadow=True)
+    while not any(grid[-1]):
+        grid.pop()
+    cw, ch = cell
+    w = max(c for row in grid for c, px in enumerate(row) if px) + 1
+    width, height = w * cw + 2 * pad[0], len(grid) * ch + 2 * pad[1] + 34
+    rects = []
+    for r, row in enumerate(grid):  # one rect per same-colored run: no hairline seams between pixels
+        c = 0
+        while c < len(row):
+            px, n = row[c], 1
+            while c + n < len(row) and px and row[c + n] == px:
+                n += 1
+            if px:
+                rects.append(f'<rect class="px" x="{pad[0] + c * cw}" y="{pad[1] + r * ch + ch // 8}" '
+                             f'width="{n * cw}" height="{ch - ch // 8}" fill="rgb({px[0]},{px[1]},{px[2]})"/>')
+            c += n
+    rects = "".join(rects)
+    tag = "open data on every RIA, its advisors and owners"
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+            f'role="img" aria-label="RIAGraph" shape-rendering="crispEdges"><title>RIAGraph</title>'
+            f'<rect width="{width}" height="{height}" rx="14" fill="#14111f"/>{rects}'
+            f'<text x="{pad[0]}" y="{height - pad[1] + 4}" fill="#a78bfa" font-size="17" '
+            f'font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">{tag}</text></svg>\n')
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--svg"]:
+    sys.stdout.write(svg())

@@ -77,3 +77,16 @@ def test_shadow_stays_out_of_letter_holes():
     grid = banner._pixels("R", shadow=True)
     assert grid[1][2] is None and grid[1][3] is None  # inside the R's bowl
     assert grid[banner.HEIGHT][1] == banner.SHADOW  # below the left stem
+
+
+def test_svg_wordmark_matches_terminal_banner():
+    from pathlib import Path
+    svg = banner.svg()
+    assert svg.startswith("<svg") and 'viewBox="' in svg and "<title>RIAGraph</title>" in svg
+    grid = banner._pixels("RIAGRAPH", shadow=True)
+    import re
+    widths = [int(w) for w in re.findall(r'class="px" x="\d+" y="\d+" width="(\d+)"', svg)]
+    assert sum(widths) == 12 * sum(1 for row in grid for px in row if px)  # every pixel drawn once
+    assert "rgb(240,222,255)" in svg and "rgb(124,58,237)" in svg  # same purple gradient as the terminal
+    committed = Path(__file__).resolve().parents[1] / "docs" / "banner.svg"
+    assert committed.read_text() == svg, "regenerate: python -m riagraph.banner --svg > docs/banner.svg"
