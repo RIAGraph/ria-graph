@@ -151,3 +151,47 @@ def test_cli_chart(built_db, tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert out.startswith("Firms  (data as of 2026-01-15)")
     assert "CO" in out and "TX" in out and "→ " + str(tmp_path / "charts") in out
+
+
+def test_export_csv_writes_every_row(built_db, tmp_path):
+    import csv
+    con = data.connect(built_db)
+    out = queries.export_csv(con, "select range i, 'a,b' s from range(2500)", path=tmp_path / "x.csv")
+    assert out["rows"] == 2500 and out["columns"] == ["i", "s"]  # no 2000-row cap: it's a file, not a chat reply
+    rows = list(csv.reader(open(out["path"])))
+    assert rows[0] == ["i", "s"] and rows[1] == ["0", "a,b"] and len(rows) == 2501
+    assert out["as_of"] == "2026-01-15"
+    assert "error" in queries.export_csv(con, "select nope from firms", path=tmp_path / "bad.csv")
+    assert not (tmp_path / "bad.csv").exists()
+
+
+def test_export_csv_default_path(built_db, tmp_path, monkeypatch):
+    monkeypatch.setenv("RIAGRAPH_HOME", str(tmp_path))
+    out = queries.export_csv(data.connect(built_db), "select crd, name from firms", name="Colorado firms!")
+    assert out["path"].startswith(str(tmp_path / "exports")) and out["path"].endswith("-colorado-firms.csv")
+
+
+def test_cli_query_csv(built_db, tmp_path, monkeypatch, capsys):
+    from riagraph import cli
+    monkeypatch.setenv("RIAGRAPH_DB", str(built_db))
+    cli.main(["query", "select crd, name from firms order by crd", "--csv"])
+    assert capsys.readouterr().out.splitlines() == ["crd,name", "100,ACME WEALTH", "200,BETA ADVISORS"]
+    cli.main(["query", "select crd from firms", "--csv", "-o", str(tmp_path / "f.csv")])
+    assert (tmp_path / "f.csv").read_text().splitlines()[0] == "crd"
+    assert "2 rows" in capsys.readouterr().err
+
+
+def test_mcp_export_csv_tool(built_db, tmp_path, monkeypatch):
+    from mcp import Client
+
+    from riagraph import server
+    monkeypatch.setenv("RIAGRAPH_DB", str(built_db))
+    monkeypatch.setenv("RIAGRAPH_HOME", str(tmp_path))
+
+    async def go():
+        async with Client(server.build_server()) as c:
+            return await c.call_tool("export_csv", {"query": "select crd, name from firms", "name": "firms"})
+
+    res = asyncio.run(go())
+    assert not res.is_error and res.structured_content["rows"] == 2
+    assert open(res.structured_content["path"]).readline().strip() == "crd,name"

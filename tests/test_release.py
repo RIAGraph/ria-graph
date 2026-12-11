@@ -115,3 +115,16 @@ def test_firm_state_fallback(data_root, tmp_path):
     assert got["700"] == (None, None, "United Kingdom")
     assert {"mail_state", "reg_states"}.isdisjoint(cols(db, "firms"))
     assert "_firm_addr" not in {r[0] for r in q(db, "select table_name from information_schema.tables")}
+
+
+def test_missing_websites_is_flagged(tmp_path):
+    """A build without the Form ADV text (data/raw/adv_current) must say so, not quietly ship empty websites."""
+    import shutil
+
+    from conftest import make_data_root
+    root = make_data_root(tmp_path / "d")
+    shutil.rmtree(root / "raw" / "adv_current")
+    logs = []
+    man = release.build(root, tmp_path / "out", log=logs.append)
+    assert "firms.website" in man["skipped"]
+    assert any("website" in m and "adv_current" in m for m in logs)

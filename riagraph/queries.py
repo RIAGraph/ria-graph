@@ -1,7 +1,10 @@
 """The questions agents ask, as plain functions over a read-only DuckDB connection. The MCP server wraps these."""
 
+import csv
 import datetime as dt
 import decimal
+import re
+from pathlib import Path
 
 NOTES = ("crd = CRD number (text) of a firm or a rep; firm_crd/from_crd/to_crd are firms, subject_crd is the rep "
          "(or firm) an event is about. Columns ending _m are $ millions, _b $ billions, _k $ thousands; other money "
@@ -71,6 +74,42 @@ def sql(con, query, limit=200):
     rows = [{n: _clean(v) for n, v in zip(names, r)} for r in got[:limit]]
     return {"columns": names, "rows": rows, "truncated": len(got) > limit}
 
+
+
+def _write_csv(fh, names, cur):
+    w = csv.writer(fh)
+    w.writerow(names)
+    n = 0
+    while batch := cur.fetchmany(10_000):
+        w.writerows(["" if v is None else _clean(v) for v in r] for r in batch)
+        n += len(batch)
+    return n
+
+
+def export_csv(con, query, path=None, name=None, stream=None):
+    """Write every row of a read-only SELECT to a CSV (for Clay, Apollo, Sheets, Excel). No row cap: the result goes
+    to a file, not the chat. Default path: ~/.riagraph/exports/<time>-<name>.csv; `stream` (e.g. stdout) instead."""
+    from riagraph import data
+    try:
+        cur = con.execute(query)
+        if cur.description is None:
+            return {"error": "statement returned no rows; only SELECT queries can be exported"}
+        names = [d[0] for d in cur.description]
+        if stream is not None:
+            n = _write_csv(stream, names, cur)
+            return {"as_of": as_of(con), "path": None, "rows": n, "columns": names}
+        if path is None:
+            slug = re.sub(r"[^a-z0-9]+", "-", (name or "export").lower()).strip("-")[:60] or "export"
+            path = data.home() / "exports" / f"{dt.datetime.now():%Y-%m-%d-%H%M%S}-{slug}.csv"
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            n = _write_csv(fh, names, cur)
+    except Exception as e:  # noqa: BLE001
+        if path is not None:
+            Path(path).unlink(missing_ok=True)
+        return {"error": f"{type(e).__name__}: {e}"}
+    return {"as_of": as_of(con), "path": str(path), "rows": n, "columns": names}
 
 def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=None, max_aum_m=None, limit=25):
     where, p = [], []

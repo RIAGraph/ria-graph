@@ -323,6 +323,9 @@ def build(data_root, out_dir, log=print):
             log(f"{t.name}: {p.relative_to(data_root)}")
         if "firms" in sources:
             _fill_state(con)
+            if not con.execute("select count(website) from firms").fetchone()[0]:
+                skipped.append("firms.website")
+                log("skip firms.website: no raw/adv_current/<date>/*.txt.gz (Form ADV text), websites are empty")
         counts = {n: con.execute(f"select count(*) from {n}").fetchone()[0] for n in sources}
         con.execute("create table _tables(name varchar, rows bigint, description varchar, source varchar)")
         con.executemany("insert into _tables values (?, ?, ?, ?)",

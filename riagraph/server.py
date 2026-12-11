@@ -15,7 +15,8 @@ Start with search_firms / search_people to get CRD numbers, then firm_profile / 
 recent_events lists advisor moves, new registrations, AUM changes; team_moves lists teams that moved together.
 Prefer these tools: they answer in one call. For anything else, call describe_tables once,
 then write DuckDB SQL with the sql tool. When a trend, ranking or comparison would read better as a picture,
-or the user asks for a chart/graph, use the chart tool. Every answer carries as_of (the data date): say it when you report."""
+or the user asks for a chart/graph, use the chart tool. For a list to
+load into Clay, Apollo or a spreadsheet, use export_csv. Every answer carries as_of (the data date): say it when you report."""
 
 
 class _DB:
@@ -148,6 +149,13 @@ def build_server():
         """
         from riagraph import charts
         return run(charts.make_chart, query, kind=kind, x=x, y=y, series=series, title=title)
+
+    @srv.tool()
+    def export_csv(query: str, name: str | None = None) -> dict[str, Any]:
+        """Save every row of a read-only DuckDB SELECT as a CSV file on the user's machine, for Clay, Apollo, Sheets
+        or Excel. No row cap. `name` becomes part of the file name. Returns path, rows and columns: give the user the
+        path. Use it when the user wants a list, export, spreadsheet or file rather than an answer in the chat."""
+        return run(queries.export_csv, query, name=name)
 
     return srv
 

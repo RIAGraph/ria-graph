@@ -10,11 +10,11 @@ It answers questions like:
 - Which custodian, private-fund administrator or wrap sponsor does a firm use?
 - How fast is a firm growing once market returns are taken out, compared with its peers?
 - What's in a firm's 13F, and which ETF families does it hold?
-- What is a given advisor's work email? Found on the firm's own site, or guessed and then verified.
+- What is a given advisor's work email? Found on the firm's own site, or guessed and then verified (with the enrichment scripts and your own verifier key; emails are never in the data release).
 
 ## Use it from an agent (no setup)
 
-RIAGraph ships as an MCP server. Your agent gets tools like `search_firms`, `firm_profile`, `person_profile`, `recent_events` and read-only SQL over the whole dataset. The first call downloads the monthly data release (about 330 MB) to `~/.riagraph/`. Everything after that runs locally and offline. You need [uv](https://docs.astral.sh/uv/).
+RIAGraph ships as an MCP server. Your agent gets tools like `search_firms`, `firm_profile`, `person_profile`, `recent_events` and read-only SQL over the whole dataset. The first call downloads the monthly data release (about 350 MB) to `~/.riagraph/`. Everything after that runs locally and offline. You need [uv](https://docs.astral.sh/uv/).
 
 **Claude Code**
 ```sh
@@ -138,7 +138,7 @@ MILLIONVERIFIER_API_KEY=... .venv/bin/python scripts/enrich.py probe --dir data/
 - Verified guesses matched 97% of the time, and covered about 45% of reps with nothing on the site.
 - About a fifth of firms use catch-all mail servers, which a verifier can't check.
 
-Verification uses your own MillionVerifier key. More providers (Apollo, Clay, Hunter and others) are planned the same way: you supply your own key and account.
+Verification uses your own MillionVerifier key. More providers (Apollo, Clay, Hunter and others) are planned the same way: you supply your own key and account. How you contact people is on you: follow CAN-SPAM, state privacy laws and, if you are a regulated firm, your own SEC/FINRA communication rules.
 
 ## Monthly release (maintainers)
 
@@ -162,3 +162,5 @@ ruff check .
 AGPL-3.0. You can use, change and self-host it. If you run a modified version as a service for others, you must publish your changes under the same license. A hosted version and a commercial license are available from Pythia Digital LLC.
 
 The source data are public records. This project is not affiliated with the SEC, FINRA or the DOL. Check each source's terms before you use the data commercially.
+
+**Accuracy.** The data are as filed, and filings can be late or wrong. Some columns are estimates, and say so: `aum_nowcast` is a model, and when IAPD withholds a firm's home-office address, `firms.state` is filled from its other filings (`state_source` tells you which). Nothing here is investment advice or a statement about any firm or person. Found an error? Open an issue.

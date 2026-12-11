@@ -2,7 +2,7 @@
 
   riagraph mcp                      run the MCP server over stdio (what agents connect to)
   riagraph data status|update [--if-newer]   show / download the monthly release (checked daily on its own)
-  riagraph query "SELECT ..."       run read-only SQL against it, print JSON
+  riagraph query "SELECT ..." [--csv [-o file.csv]]   run read-only SQL, print JSON (or every row as CSV)
   riagraph chart "SELECT ..."       chart a query: text chart here, full chart in the browser
   riagraph release build [--data data] [--out data/release/<date>]   build a release from pipeline outputs
 """
@@ -38,7 +38,9 @@ def main(argv=None):
     d.add_argument("--if-newer", action="store_true", help="download only if the release is newer than yours")
     q = sub.add_parser("query")
     q.add_argument("sql")
-    q.add_argument("--limit", type=int, default=200)
+    q.add_argument("--limit", type=int, default=200, help="JSON output only (max 2000)")
+    q.add_argument("--csv", action="store_true", help="every row as CSV (for Clay, Apollo, Sheets); no row cap")
+    q.add_argument("-o", "--out", help="with --csv: write to this file instead of stdout")
     c = sub.add_parser("chart")
     c.add_argument("sql")
     c.add_argument("--kind", choices=["bar", "hbar", "line", "area", "scatter"],
@@ -82,7 +84,15 @@ def main(argv=None):
     elif a.cmd == "query":
         from riagraph import queries
         con = data.connect()
-        out = queries.sql(con, a.sql, a.limit)
+        if a.csv:
+            out = (queries.export_csv(con, a.sql, path=a.out) if a.out else
+                   queries.export_csv(con, a.sql, stream=sys.stdout))
+            if "error" not in out:
+                if a.out:
+                    print(f"{out['rows']} rows → {out['path']}  (data as of {out['as_of']})", file=sys.stderr)
+                return
+        else:
+            out = queries.sql(con, a.sql, a.limit)
     else:
         from riagraph import release
         out = release.build(a.data, a.out or f"{a.data}/release/{date.today().isoformat()}",
