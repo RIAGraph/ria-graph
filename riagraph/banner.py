@@ -1,21 +1,23 @@
 """The blocky gradient wordmark shown by a bare `riagraph` (never in `riagraph mcp`: stdout is the protocol there)."""
 
 import os
+import re
 import sys
 
-HEIGHT = 7
+HEIGHT = 5
 _G = {
-    "R": ["#####.", "##..##", "##..##", "#####.", "##.##.", "##..##", "##..##"],
-    "I": ["######", "..##..", "..##..", "..##..", "..##..", "..##..", "######"],
-    "A": [".####.", "##..##", "##..##", "######", "##..##", "##..##", "##..##"],
-    "G": [".#####", "##....", "##....", "##.###", "##..##", "##..##", ".#####"],
-    "P": ["#####.", "##..##", "##..##", "#####.", "##....", "##....", "##...."],
-    "H": ["##..##", "##..##", "##..##", "######", "##..##", "##..##", "##..##"],
+    "R": ["######.", "##...##", "######.", "##..##.", "##...##"],
+    "I": ["#######", "..###..", "..###..", "..###..", "#######"],
+    "A": [".#####.", "##...##", "#######", "##...##", "##...##"],
+    "G": [".######", "##.....", "##..###", "##...##", ".#####."],
+    "P": ["######.", "##...##", "######.", "##.....", "##....."],
+    "H": ["##...##", "##...##", "#######", "##...##", "##...##"],
 }
+PIXEL = "▇"  # 7/8 block: the thin gap above each row reads as a scanline
 GLYPHS = {k: [row.replace(".", " ") for row in v] for k, v in _G.items()}
 
-TOP, BOTTOM, SHADOW = (214, 238, 176), (70, 122, 48), (34, 52, 30)
-GREEN, DIM, BOLD, RESET = (156, 204, 101), "\x1b[2m", "\x1b[1m", "\x1b[0m"
+TOP, BOTTOM, SHADOW = (240, 222, 255), (124, 58, 237), (52, 30, 84)
+ACCENT, WARN, DIM, BOLD, RESET = (192, 160, 255), (224, 175, 104), "\x1b[2m", "\x1b[1m", "\x1b[0m"
 
 
 def color_mode(tty=None, env=None):
@@ -37,49 +39,62 @@ def _code(rgb, mode, ground=38):
     return f"\x1b[{ground};5;{16 + 36 * r + 6 * g + b}m"
 
 
+def _exterior(grid):
+    """Empty cells reachable from the edge; the holes inside R, A, P stay out so the shadow doesn't fill them."""
+    h, w = len(grid), len(grid[0])
+    seen, stack = set(), [(r, c) for r in range(h) for c in (0, w - 1)] + [(r, c) for c in range(w) for r in (0, h - 1)]
+    while stack:
+        r, c = stack.pop()
+        if (r, c) in seen or not (0 <= r < h and 0 <= c < w) or grid[r][c]:
+            continue
+        seen.add((r, c))
+        stack += [(r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)]
+    return seen
+
+
 def _pixels(text, shadow):
     cols = sum(len(GLYPHS[ch][0]) + 1 for ch in text) + 1
     grid = [[None] * cols for _ in range(HEIGHT + 1)]
-    layers = ([(1, SHADOW)] if shadow else []) + [(0, None)]
-    for off, fixed in layers:
-        c0 = 0
-        for ch in text:
-            g = GLYPHS[ch]
-            for r, row in enumerate(g):
-                for c, px in enumerate(row):
-                    if px == "#":
-                        grid[r + off][c0 + c + off] = fixed or _mix(TOP, BOTTOM, r / (HEIGHT - 1))
-            c0 += len(g[0]) + 1
+    c0 = 0
+    for ch in text:
+        g = GLYPHS[ch]
+        for r, row in enumerate(g):
+            for c, px in enumerate(row):
+                if px == "#":
+                    grid[r][c0 + c] = _mix(TOP, BOTTOM, r / (HEIGHT - 1))
+        c0 += len(g[0]) + 1
+    if shadow:
+        outside = _exterior(grid)
+        for r in range(HEIGHT):
+            for c in range(cols - 1):
+                if grid[r][c] and SHADOW != grid[r][c] and (r + 1, c + 1) in outside:
+                    grid[r + 1][c + 1] = SHADOW
     return grid
 
 
 def render(text="RIAGRAPH", color=None, indent="  "):
-    """Two pixel rows per line with half blocks; color=None/'256'/'truecolor'."""
+    """One terminal line per pixel row; each pixel is a 7/8 block, so a thin gap between rows reads as a scanline.
+    color=None/'256'/'truecolor'; color adds the gradient and a drop shadow one pixel down and right."""
     grid = _pixels(text, shadow=color is not None)
     lines = []
-    for i in range(0, len(grid), 2):
-        top, bot = grid[i], grid[i + 1] if i + 1 < len(grid) else [None] * len(grid[i])
-        cells = []
-        for t, b in zip(top, bot):
-            ch = "█" if t and b else "▀" if t else "▄" if b else " "
-            if color is None:
-                cells.append(ch)
-            elif ch == " ":
-                cells.append(f"{RESET} ")
-            elif t and b:
-                cells.append(f"{RESET}{_code(t, color)}{_code(b, color, 48)}▀")
-            else:
-                cells.append(f"{RESET}{_code(t or b, color)}{ch}")
-        line = indent + "".join(cells)
-        lines.append(line + RESET if color else line.rstrip())
-    while lines and not lines[-1].strip():
+    for row in grid:
+        if color is None:
+            line = indent + "".join(PIXEL if px else " " for px in row)
+            lines.append(line.rstrip())
+        else:
+            lines.append(indent + "".join(f"{RESET}{_code(px, color)}{PIXEL}" if px else f"{RESET} " for px in row) + RESET)
+    while lines and not ANSI_FREE(lines[-1]).strip():
         lines.pop()
     return "\n".join(lines)
 
 
+def ANSI_FREE(s):  # noqa: N802 - tiny helper, reads like a constant filter
+    return re.sub(r"\x1b\[[0-9;]*m", "", s)
+
+
 EXAMPLES = [
-    ('riagraph query "select state, count(*) n from firms group by 1 order by 2 desc"', "ask with SQL"),
-    ("riagraph chart \"select year, end_aum_b from aum_industry where size_band='all' order by 1\"",
+    ('riagraph query "select state, count(*) n from firms group by 1"', "ask with SQL"),
+    ("riagraph chart \"select year, firms from aum_industry where size_band='all'\"",
      "chart it (terminal + browser)"),
     ("claude mcp add riagraph -- riagraph mcp", "let Claude Code use it"),
     ("riagraph --help", "every command"),
@@ -91,14 +106,14 @@ def screen(status, color=None):
         return f"{style}{_code(rgb, color) if rgb else ''}{s}{RESET}" if color else s
 
     out = ["", render("RIAGRAPH", color), "",
-           paint("  open data on every RIA, its advisors and owners · public SEC, IAPD and DOL filings", style=DIM)]
+           paint("  open data on every RIA, its advisors and owners · SEC, IAPD, DOL filings", style=DIM)]
     if status.get("installed"):
-        out.append("  " + paint("●", GREEN) + f" data as of {status.get('as_of')} · {status.get('tables')} tables")
+        out.append("  " + paint("●", ACCENT) + f" data as of {status.get('as_of')} · {status.get('tables')} tables")
     else:
-        out.append("  " + paint("○", (224, 175, 104)) + " no data yet: run " + paint("riagraph data update", GREEN))
+        out.append("  " + paint("○", WARN) + " no data yet: run " + paint("riagraph data update", ACCENT))
     out.append("")
     for cmd, what in EXAMPLES:
-        out.append("  " + paint(what, style=DIM))
-        out.append("    " + paint(cmd, GREEN))
+        out.append("  " + paint(f"# {what}", style=DIM))
+        out.append("  " + paint(cmd, ACCENT))
     out.append("")
     return "\n".join(out)

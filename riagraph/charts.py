@@ -130,10 +130,10 @@ _THEME = {
     "axis": {"labelColor": "#c0caf5", "titleColor": "#a9b1d6", "gridColor": "#2a2e42", "domainColor": "#414868",
              "tickColor": "#414868", "labelFontSize": 12, "titleFontSize": 12, "labelLimit": 220},
     "legend": {"labelColor": "#c0caf5", "titleColor": "#a9b1d6", "orient": "bottom"},
-    "range": {"category": ["#9ccc65", "#7aa2f7", "#e0af68", "#f7768e", "#bb9af7", "#73daca", "#ff9e64",
-                           "#c0caf5", "#41a6b5", "#9d7cd8"]},
-    "bar": {"color": "#9ccc65"}, "line": {"color": "#9ccc65", "strokeWidth": 2.5},
-    "point": {"color": "#9ccc65", "filled": True}, "area": {"color": "#9ccc65", "opacity": 0.35},
+    "range": {"category": ["#a78bfa", "#7aa2f7", "#9ccc65", "#e0af68", "#f7768e", "#bb9af7", "#73daca", "#ff9e64",
+                           "#c0caf5", "#41a6b5"]},
+    "bar": {"color": "#a78bfa"}, "line": {"color": "#a78bfa", "strokeWidth": 2.5},
+    "point": {"color": "#a78bfa", "filled": True}, "area": {"color": "#a78bfa", "opacity": 0.35},
 }
 
 
@@ -197,11 +197,11 @@ _PAGE = """<!DOCTYPE html>
 <style>
   body {{ margin: 0; background: #1a1b26; color: #c0caf5; font: 15px/1.5 ui-sans-serif, -apple-system, sans-serif; }}
   main {{ max-width: 1100px; margin: 0 auto; padding: 28px 20px 40px; }}
-  .brand {{ font: 700 12px ui-monospace, Menlo, monospace; letter-spacing: .2em; color: #9ccc65; }}
+  .brand {{ font: 700 12px ui-monospace, Menlo, monospace; letter-spacing: .2em; color: #a78bfa; }}
   h1 {{ font-size: 22px; margin: 6px 0 18px; color: #e6edf3; font-weight: 600; }}
   #chart {{ width: 100%; }}
   footer {{ margin-top: 18px; font-size: 13px; color: #7f87a8; }}
-  details {{ margin-top: 22px; }} summary {{ cursor: pointer; color: #9ccc65; }}
+  details {{ margin-top: 22px; }} summary {{ cursor: pointer; color: #a78bfa; }}
   .tbl {{ overflow-x: auto; }}
   table {{ border-collapse: collapse; font-size: 13px; margin-top: 10px; }}
   th, td {{ text-align: left; padding: 4px 10px; border-bottom: 1px solid #2a2e42; white-space: nowrap; }}
