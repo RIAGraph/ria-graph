@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+  html,body{margin:0;background:#0d0b14}
+  body{padding:0;width:880px}
+  .win{background:#14111f;border:1px solid #2a2440;border-radius:0;overflow:hidden;
+       font:14px/1.55 ui-monospace,"SF Mono",Menlo,monospace;color:#e6e1f5}
+  .bar{display:flex;gap:7px;align-items:center;padding:11px 14px;background:#1b1729;border-bottom:1px solid #2a2440}
+  .dot{width:11px;height:11px;border-radius:50%;background:#3a3352}
+  .bar span{margin-left:10px;color:#8b82a8;font-size:12px}
+  .body{padding:18px 22px 20px}
+  .prompt{color:#fff;margin-bottom:14px}
+  .prompt b{color:#a78bfa}
+  .tool{color:#8b82a8;margin-bottom:14px}
+  .tool i{font-style:normal;color:#c4b5fd}
+  .ok{color:#6ee7b7}
+  p{margin:0 0 12px}
+  strong{color:#fff}
+  table{border-collapse:collapse;width:100%;margin:2px 0 12px;font-size:13px}
+  th{color:#a78bfa;text-align:left;font-weight:600;border-bottom:1px solid #3a3352;padding:4px 10px 4px 0}
+  td{padding:3px 10px 3px 0;border-bottom:1px solid #221d33;vertical-align:top}
+  td.n{text-align:right;padding-right:16px}
+  .muted{color:#8b82a8}
+</style></head><body><div class="win">
+<div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div><span>claude · riagraph MCP</span></div>
+<div class="body">
+<div class="prompt"><b>&gt;</b> Which Colorado RIAs over $1B gained a team of advisors this year, and where did each team come from?</div>
+<div class="tool"><span class="ok">●</span> riagraph · <i>team_moves</i>(state: "CO", min_aum_m: 1000, since: "2026-01-01", direction: "joined")</div>
+<p><strong>8 Colorado-headquartered RIAs over $1B took in 36 advisor teams in 2026.</strong> 23 of those teams went to Empower. The data runs through 2026-12-11 and comes from RIAGraph's SEC/IAPD filings.</p>
+<p><strong>Firms other than Empower (13 teams)</strong></p>
+<table>
+<tr><th>Receiving firm (AUM)</th><th>Team came from</th><th>Size</th><th>When</th><th>Landed in</th></tr>
+<tr><td><strong>Elevation Point Wealth Partners</strong> ($8.3B)</td><td>UBS</td><td class="n">8</td><td>Oct–Nov</td><td>Denver</td></tr>
+<tr><td></td><td>Merrill Lynch</td><td class="n">6</td><td>Jan</td><td>Denver</td></tr>
+<tr><td></td><td>UBS</td><td class="n">8</td><td>Jan</td><td>Alpharetta, GA</td></tr>
+<tr><td></td><td>UBS</td><td class="n">2</td><td>Feb</td><td>Denver</td></tr>
+<tr><td><strong>Mercer Global Advisors</strong> ($84.4B)</td><td>Commonwealth Financial</td><td class="n">6</td><td>Nov</td><td>Overland Park, KS</td></tr>
+<tr><td></td><td>Long Run Wealth Advisors</td><td class="n">3</td><td>Mar</td><td>Denver</td></tr>
+<tr><td></td><td>Mariner</td><td class="n">2</td><td>Jan</td><td>Denver</td></tr>
+<tr><td><strong>IMA Advisory Services</strong> ($3.9B)</td><td>TRG Investment Advisors</td><td class="n">6</td><td>Oct</td><td>Brattleboro, VT</td></tr>
+<tr><td></td><td>Coordinated Financial Services</td><td class="n">3</td><td>May</td><td>Denver</td></tr>
+<tr><td><strong>Shelton Capital Mgmt</strong> ($6.5B)</td><td>Stringer Asset Management</td><td class="n">4</td><td>Mar</td><td>—</td></tr>
+<tr><td><strong>Western Wealth Mgmt</strong> ($5.4B)</td><td>LPL Financial</td><td class="n">2</td><td>May</td><td>Golden</td></tr>
+<tr><td><strong>JFG Family Office</strong> ($4.5B)</td><td>JFG Wealth Management</td><td class="n">4</td><td>Jan</td><td>Denver</td></tr>
+<tr><td><strong>Summit Wealth Group</strong> ($2.3B)</td><td>Financial Investment Team (FIT)</td><td class="n">3</td><td>Sep</td><td>Portland, OR</td></tr>
+</table>
+<p><strong>Empower Advisory Group</strong> ($195B, Greenwood Village) took 23 teams. These look like service-center rep hiring rather than breakaway teams. Where they came from:</p>
+<p class="muted">Fidelity's Strategic Advisers: 3 teams, 31 people · Wells Fargo: 2 teams, 19 people · Merrill Lynch: 3 teams, 15 people · Schwab: 1 team, 10 people · …</p>
+</div></div></body></html>

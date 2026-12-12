@@ -12,6 +12,9 @@ It answers questions like:
 - What's in a firm's 13F, and which ETF families does it hold?
 - What is a given advisor's work email? Found on the firm's own site, or guessed and then verified (with the enrichment scripts and your own verifier key; emails are never in the data release).
 
+<p align="center"><img src="docs/demo.png" alt="Claude answering 'Which Colorado RIAs over $1B gained a team of advisors this year?' with one RIAGraph team_moves call: a table of receiving firms, where each team came from, size, month and office" width="760"></p>
+<p align="center"><sub>A real answer, shortened: one <code>team_moves</code> call, about 20 seconds.</sub></p>
+
 ## Use it from an agent (no setup)
 
 RIAGraph ships as an MCP server. Your agent gets tools like `search_firms`, `firm_profile`, `person_profile`, `recent_events` and read-only SQL over the whole dataset. The first call downloads the monthly data release (about 350 MB) to `~/.riagraph/`. Everything after that runs locally and offline. You need [uv](https://docs.astral.sh/uv/).
