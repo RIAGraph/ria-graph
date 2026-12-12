@@ -2,6 +2,9 @@
 # Daily (cron): if a newer monthly release is out, download it, smoke-test it, swap it in atomically, keep the old
 # file, and roll back if the server isn't healthy on the new one. The server reopens the file on its own.
 set -euo pipefail
+# healthchecks.io: ping HC_REFRESH (URL only in /etc/riagraph/alert.env) with the exit code, so a dead box or cron shows up too
+. /etc/riagraph/alert.env 2>/dev/null || true
+trap 'rc=$?; [ -n "${HC_REFRESH:-}" ] && curl -fsS -m 10 --retry 3 -o /dev/null "${HC_REFRESH}/$rc"; exit $rc' EXIT
 D=/opt/riagraph/data; T=/opt/riagraph/staging; A=/usr/local/lib/riagraph/alert.sh
 U=${RIAGRAPH_RELEASE_URL:-https://github.com/RIAGraph/ria-graph/releases/latest/download}
 fail() { $A "refresh failed: $*"; exit 1; }

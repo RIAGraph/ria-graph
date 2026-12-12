@@ -1,6 +1,9 @@
 #!/bin/bash
 # Every 5 min (cron): health, restarts, error/429 spikes, disk. Alerts only on a change of state, not every run.
 set -u
+# healthchecks.io: ping HC_WATCHDOG (URL only in /etc/riagraph/alert.env) with the exit code, so a dead box or cron shows up too
+. /etc/riagraph/alert.env 2>/dev/null || true
+trap 'rc=$?; [ -n "${HC_WATCHDOG:-}" ] && curl -fsS -m 10 --retry 3 -o /dev/null "${HC_WATCHDOG}/$rc"; exit $rc' EXIT
 S=/var/lib/riagraph; mkdir -p "$S"; A=/usr/local/lib/riagraph/alert.sh; C=riagraph-mcp
 flag() { [ -f "$S/$1" ]; }; set_flag() { touch "$S/$1"; }; clear_flag() { rm -f "$S/$1"; }
 

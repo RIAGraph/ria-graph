@@ -36,6 +36,8 @@ IPs, which is why the IP limit is loose and the box-wide caps above are the real
 - `report.sh` daily 08:00: yesterday's requests, tool calls, clients, 429s, errors, p95, top tools →
   `/var/log/riagraph-daily.log`.
 - Alerts go to syslog (`journalctl -t riagraph`) and to Slack when `ALERT_WEBHOOK=...` is in `/etc/riagraph/alert.env` (root 600).
+- healthchecks.io: `watchdog.sh`, `refresh.sh` and `report.sh` ping `HC_WATCHDOG` / `HC_REFRESH` / `HC_REPORT` from the same file with their exit code
+  (checks tagged `riagraph`; alerts by email). Secrets live only in that file, never in the repo.
 - From outside: `.github/workflows/uptime.yml` every 15 min (health + a real tool call) against
   https://mcp.riagraph.com (override with the repository variable `UPTIME_URL`). A failed run emails the owner.
 
