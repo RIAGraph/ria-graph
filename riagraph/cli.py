@@ -5,12 +5,14 @@
   riagraph query "SELECT ..." [--csv [-o file.csv]]   run read-only SQL, print JSON (or every row as CSV)
   riagraph chart "SELECT ..."       chart a query: text chart here, full chart in the browser
   riagraph release build [--data data] [--out data/release/<date>]   build a release from pipeline outputs
+  riagraph release check DIR [--against manifest|url]   stop a broken build from shipping (exit 1 + reasons)
 """
 
 import argparse
 import json
 import sys
 from datetime import date
+from pathlib import Path
 
 
 def _status():
@@ -51,9 +53,11 @@ def main(argv=None):
     c.add_argument("--title")
     c.add_argument("--no-open", action="store_true", help="write the HTML file but don't open the browser")
     r = sub.add_parser("release")
-    r.add_argument("action", choices=["build"])
+    r.add_argument("action", choices=["build", "check"])
+    r.add_argument("dir", nargs="?", help="check: the built release directory (holds manifest.json)")
     r.add_argument("--data", default="data")
     r.add_argument("--out")
+    r.add_argument("--against", help="check: manifest file or URL to compare with (default: the published release)")
     a = ap.parse_args(argv)
 
     if a.cmd == "mcp":
@@ -93,6 +97,28 @@ def main(argv=None):
                 return
         else:
             out = queries.sql(con, a.sql, a.limit)
+    elif a.action == "check":
+        from riagraph import release
+        against = a.against or f"{data._base()}/manifest.json"
+        if a.dir is None:
+            ap.error("release check needs the release directory")
+        new = json.loads((Path(a.dir) / "manifest.json").read_text())
+        if against.startswith(("http://", "https://")):
+            try:
+                old = json.loads(data._fetch(against))
+            except Exception as e:  # no published release yet is fine; any other failure is not
+                if getattr(e, "code", None) != 404:
+                    raise
+                old = None
+        else:
+            old = json.loads(Path(against).read_text())
+        problems = release.check(new, old)
+        out = {"ok": not problems, "problems": problems, "against": against}
+        json.dump(out, sys.stdout, indent=2)
+        print()
+        if problems:
+            sys.exit(1)
+        return
     else:
         from riagraph import release
         out = release.build(a.data, a.out or f"{a.data}/release/{date.today().isoformat()}",

@@ -343,5 +343,28 @@ def build(data_root, out_dir, log=print):
     return manifest
 
 
+MAX_DROP = 0.2  # a table losing more rows than this since the last release means a source broke
+
+
+def check(new, old, max_drop=MAX_DROP):
+    """Problems that should stop `new` (a manifest) from replacing `old` (the published one, or None)."""
+    problems = [f"{s} was skipped (its source is missing)" for s in new.get("skipped", [])]
+    if not old:
+        return problems
+    if (new.get("built") or "") <= (old.get("built") or ""):
+        problems.append(f"build {new.get('built')} is not newer than the published {old.get('built')}")
+    tables = new.get("tables", {})
+    for name, t in old.get("tables", {}).items():
+        if name not in tables:
+            problems.append(f"{name} is missing (had {t['rows']:,} rows)")
+            continue
+        before, now = t["rows"], tables[name]["rows"]
+        if name == "events" and now < before:
+            problems.append(f"events shrank from {before:,} to {now:,} rows (it only ever grows)")
+        elif before and (before - now) / before > max_drop:
+            problems.append(f"{name} dropped {round(100 * (before - now) / before)}% ({before:,} to {now:,} rows)")
+    return problems
+
+
 def _now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")

@@ -158,6 +158,7 @@ Verification uses your own MillionVerifier key. More providers (Apollo, Clay, Hu
 
 ```sh
 .venv/bin/riagraph release build --data data          # -> data/release/<date>/riagraph.duckdb(.gz) + manifest.json
+.venv/bin/riagraph release check data/release/<date>  # exit 1 if a table vanished, shrank >20%, or a source was skipped
 gh release create data-$(date +%Y-%m) data/release/<date>/riagraph.duckdb.gz data/release/<date>/manifest.json \
   --title "Data $(date +%Y-%m)" --notes-file data/release/<date>/manifest.json --latest
 ```

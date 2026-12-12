@@ -2,6 +2,7 @@ import gzip
 import json
 
 import duckdb
+import pytest
 
 from riagraph import release
 
@@ -128,3 +129,45 @@ def test_missing_websites_is_flagged(tmp_path):
     man = release.build(root, tmp_path / "out", log=logs.append)
     assert "firms.website" in man["skipped"]
     assert any("website" in m and "adv_current" in m for m in logs)
+
+
+def _man(built, **rows):
+    return {"as_of": built[:10], "built": built, "skipped": [],
+            "tables": {n: {"rows": r, "source": "x"} for n, r in rows.items()}}
+
+
+def test_check_passes_a_normal_month():
+    old = _man("2026-12-11T00:00:00+00:00", firms=1000, events=500)
+    new = _man("2027-01-03T00:00:00+00:00", firms=990, events=600)
+    assert release.check(new, old) == []
+
+
+def test_check_flags_broken_builds():
+    old = _man("2026-12-11T00:00:00+00:00", firms=1000, events=500, teams=100)
+    new = _man("2026-12-01T00:00:00+00:00", firms=700, events=499)
+    new["skipped"] = ["firms.website"]
+    problems = release.check(new, old)
+    assert any("not newer" in p for p in problems)
+    assert any("teams" in p and "missing" in p for p in problems)
+    assert any("firms" in p and "30%" in p for p in problems)
+    assert any("events" in p and "shrank" in p for p in problems)
+    assert any("firms.website" in p for p in problems)
+
+
+def test_check_first_release_has_nothing_to_compare():
+    assert release.check(_man("2027-01-03T00:00:00+00:00", firms=1), None) == []
+
+
+def test_check_cli(tmp_path, capsys):
+    from riagraph import cli
+    old, new = tmp_path / "old.json", tmp_path / "rel"
+    new.mkdir()
+    old.write_text(json.dumps(_man("2026-12-11T00:00:00+00:00", firms=1000)))
+    (new / "manifest.json").write_text(json.dumps(_man("2027-01-03T00:00:00+00:00", firms=10)))
+    with pytest.raises(SystemExit):
+        cli.main(["release", "check", str(new), "--against", str(old)])
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is False and any("firms" in p for p in out["problems"])
+    (new / "manifest.json").write_text(json.dumps(_man("2027-01-03T00:00:00+00:00", firms=1000)))
+    cli.main(["release", "check", str(new), "--against", str(old)])
+    assert json.loads(capsys.readouterr().out) == {"ok": True, "problems": [], "against": str(old)}
