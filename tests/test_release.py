@@ -171,3 +171,36 @@ def test_check_cli(tmp_path, capsys):
     (new / "manifest.json").write_text(json.dumps(_man("2027-01-03T00:00:00+00:00", firms=1000)))
     cli.main(["release", "check", str(new), "--against", str(old)])
     assert json.loads(capsys.readouterr().out) == {"ok": True, "problems": [], "against": str(old)}
+
+
+def test_brochure_emails_withheld_by_default(built_db):
+    assert "brochure_emails" not in {r[0] for r in q(built_db, "select table_name from information_schema.tables")}
+    man = json.loads((built_db.parent / "manifest.json").read_text())
+    assert man["withheld"] == ["brochure_emails"] and "brochure_emails" not in man["skipped"]
+
+
+def test_brochure_emails_policy(data_root, tmp_path):
+    opt = tmp_path / "optout.txt"
+    opt.write_text("# opt-outs\n" + release.optout_hash("Gone@BetaAdv.com ") + "\n" +
+                   release.optout_hash("@optdomain.com") + "\n")
+    man = release.build(data_root, tmp_path / "rel", ship_emails=True, optout=opt)
+    db = tmp_path / "rel" / "riagraph.duckdb"
+    got = q(db, "select crd, email, kind, rep_crd, domain_match from brochure_emails order by crd, email")
+    assert got == [("100", "info@acmewealth.com", "role", None, True),
+                   ("100", "jane.doe@acmewealth.com", "person", "1", True),
+                   ("200", "amy@betaadv.com", "other", None, False)]
+    assert cols(db, "brochure_emails") == ["crd", "firm_name", "email", "kind", "rep_crd", "rep_name",
+                                           "domain_match", "brochure_id", "brochure_date", "source_url"]
+    assert man["withheld"] == [] and man["tables"]["brochure_emails"]["rows"] == 3
+    assert man["optout_entries"] == 2
+
+
+def test_optout_cli(tmp_path, capsys):
+    from riagraph import cli
+    opt = tmp_path / "optout.txt"
+    cli.main(["release", "optout", "Jane.Doe@AcmeWealth.com", "--optout-file", str(opt)])
+    cli.main(["release", "optout", "jane.doe@acmewealth.com", "--optout-file", str(opt)])  # no duplicate
+    cli.main(["release", "optout", "@acmewealth.com", "--optout-file", str(opt)])
+    lines = [x for x in opt.read_text().splitlines() if x and not x.startswith("#")]
+    assert lines == [release.optout_hash("jane.doe@acmewealth.com"), release.optout_hash("@acmewealth.com")]
+    assert "jane" not in opt.read_text().lower()

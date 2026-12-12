@@ -21,5 +21,7 @@
 - Tests come first. Tests for the release and the MCP tools build a tiny fixture tree (`tests/conftest.py`).
   Never point tests at real data.
 - New tables or columns in the release go in `TABLES` in `riagraph/release.py`. That list is the privacy boundary:
-  never add emails, crawl output, or anything that isn't public filing data.
+  never add crawl output, enrichment output, or anything that isn't public filing data. The one email table,
+  `brochure_emails` (addresses firms print in their own SEC brochures), is gated (`--ship-emails`) and filtered by
+  `riagraph/emails.py` (free-mail, regulators, third parties, opt-outs in `config/email_optout.txt`).
 - The SEC needs a declared User-Agent: read `SEC_UA` from the environment. Never hardcode contact details.

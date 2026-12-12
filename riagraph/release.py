@@ -2,8 +2,11 @@
 
 Only the tables and columns listed in TABLES ship. Anything else in data/ (crawled emails, enrichment output,
 private lists, raw text) never reaches the release, so this list is the privacy boundary as well as the schema docs.
+The one email table, brochure_emails (emails firms print in their own SEC brochures), is gated: it ships only with
+--ship-emails, and riagraph/emails.py decides which rows may ship (free-mail, regulators, third parties and opt-outs
+in config/email_optout.txt are dropped).
 
-  riagraph release build [--data data] [--out data/release/<date>]
+  riagraph release build [--data data] [--out data/release/<date>] [--ship-emails]
   -> riagraph.duckdb, riagraph.duckdb.gz (what gets uploaded), manifest.json
 """
 
@@ -19,6 +22,7 @@ from pathlib import Path
 
 import duckdb
 
+from riagraph import emails
 from riagraph.websites import adv_websites, pick_website
 
 ID_RE = re.compile(r"(^|_)(crd|cik|zip|ein|cusip|phone|accession|ack_id|plan_num|sec_number|fund_id|team_id|"
@@ -31,6 +35,7 @@ class Table:
     desc: str
     src: str = ""  # "<dir>/<file>": newest data/<dir>/20*/<file>; no "20*" step when <dir> holds <file> itself
     cols: list[str] = field(default_factory=list)  # allowlist, in output order
+    gated: bool = False  # ships only when build(ship_emails=True)
 
 
 TABLES = [
@@ -150,8 +155,18 @@ TABLES = [
            "alts_platforms", "fee_aum", "fee_flat", "fee_hourly", "fee_only", "commissions", "succession"]),
     Table("brochure_switches", "Custodian and tech additions/drops between a firm's consecutive brochure years.",
           "brochures/switches.csv", ["crd", "date", "field", "added", "dropped"]),
+    Table("brochure_emails", "Emails firms publish in their Form ADV Part 2A brochures (public SEC filings), from "
+          "the newest brochure that lists each one. kind: person (local part matches a current rep at the firm: "
+          "rep_crd, rep_name) | role (info@, compliance@ ...) | other. domain_match = the domain is on the firm's "
+          "own Form ADV website. source_url opens the brochure. Free-mail, regulator and third-party addresses "
+          "(e.g. compliance consultants) are left out, and so is anyone who opted out.",
+          "brochure_emails/emails.csv.gz",
+          ["crd", "firm_name", "email", "kind", "rep_crd", "rep_name", "brochure_id", "brochure_date", "source_url"],
+          gated=True),
 ]
 BY_NAME = {t.name: t for t in TABLES}
+OPTOUT = Path(__file__).resolve().parents[1] / "config" / "email_optout.txt"
+optout_hash = emails.optout_hash
 
 
 def find_source(data_root, src):
@@ -296,7 +311,20 @@ def _fill_state(con):
     con.execute("drop table _firm_addr")
 
 
-def build(data_root, out_dir, log=print):
+def _apply_email_policy(con, t, optout):
+    """Replace the loaded brochure_emails table with only the rows riagraph/emails.py lets ship."""
+    have = {r[0] for r in con.execute("select table_name from information_schema.tables").fetchall()}
+    websites = dict(con.execute("select crd, websites from firms").fetchall()) if "firms" in have else {}
+    cur = con.execute(f"select * from {t.name}")
+    names = [d[0] for d in cur.description]
+    rows = [dict(zip(names, r)) for r in cur.fetchall()]
+    cols = t.cols[:t.cols.index("rep_name") + 1] + ["domain_match"] + t.cols[t.cols.index("rep_name") + 1:]
+    con.execute(f"drop table {t.name}")
+    _write_rows(con, t.name, cols, ([r.get(c) for c in cols] for r in emails.shippable(rows, websites, optout)),
+                {"domain_match": "BOOLEAN", "brochure_id": "BIGINT"})
+
+
+def build(data_root, out_dir, log=print, ship_emails=False, optout=OPTOUT):
     data_root, out_dir = Path(data_root), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     db = out_dir / "riagraph.duckdb"
@@ -304,7 +332,8 @@ def build(data_root, out_dir, log=print):
     as_of_p = data_root / "events" / "snapshot" / "date.txt"
     as_of = as_of_p.read_text().strip() if as_of_p.exists() else date.today().isoformat()
     con = duckdb.connect(str(db))
-    sources, skipped = {}, []
+    sources, skipped, withheld = {}, [], []
+    optout_set = emails.read_optout(Path(optout) if optout else None)
     try:
         for name in _build_core(con, data_root):
             sources[name] = "events/snapshot + iapd"
@@ -314,11 +343,17 @@ def build(data_root, out_dir, log=print):
                     skipped.append(t.name)
                 continue
             p = find_source(data_root, t.src)
+            if p and t.gated and not ship_emails:
+                withheld.append(t.name)
+                log(f"withheld {t.name}: pass --ship-emails to include it")
+                continue
             if not p:
                 skipped.append(t.name)
                 log(f"skip {t.name}: no {t.src}")
                 continue
             _load_csv(con, t, p)
+            if t.gated:
+                _apply_email_policy(con, t, optout_set)
             sources[t.name] = str(p.relative_to(data_root))
             log(f"{t.name}: {p.relative_to(data_root)}")
         if "firms" in sources:
@@ -338,7 +373,8 @@ def build(data_root, out_dir, log=print):
     with open(db, "rb") as src, gzip.open(out_dir / "riagraph.duckdb.gz", "wb", compresslevel=6) as dst:
         shutil.copyfileobj(src, dst, 1 << 20)
     manifest = {"as_of": as_of, "built": _now(), "size_bytes": db.stat().st_size,
-                "tables": {n: {"rows": counts[n], "source": sources[n]} for n in sources}, "skipped": skipped}
+                "tables": {n: {"rows": counts[n], "source": sources[n]} for n in sources}, "skipped": skipped,
+                "withheld": withheld, "optout_entries": len(optout_set)}
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
     return manifest
 

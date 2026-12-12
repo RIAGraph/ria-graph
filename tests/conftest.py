@@ -89,6 +89,20 @@ def make_data_root(root: Path) -> Path:
            "0"]])
     _csv(root / "teams" / d / "team_members.csv", ["team_id", "crd", "name", "moved"],
          [["T1", "1", "JANE DOE", "2025-06-01"], ["T1", "2", "JOHN ROE", "2025-06-20"]])
+    _csv(root / "brochure_emails" / d / "emails.csv.gz",
+         ["crd", "firm_name", "email", "kind", "rep_crd", "rep_name", "brochure_id", "brochure_date", "source_url"],
+         [["100", "ACME WEALTH", e, k, rc, rn, "12", "2026-03-01", "https://x/?BRCHR_VRSN_ID=12"]
+          for e, k, rc, rn in [("jane.doe@acmewealth.com", "person", "1", "JANE DOE"),
+                               ("info@acmewealth.com", "role", "", ""),
+                               ("jdoe@gmail.com", "person", "1", "JANE DOE"),
+                               ("complaints@sec.gov", "role", "", ""),
+                               ("ag@ag.state.nv.us", "other", "", ""),
+                               ("bob@dinsmore.com", "other", "", ""),
+                               ("pat@optdomain.com", "other", "", "")]]
+         + [[c, "X", "bob@dinsmore.com", "other", "", "", "9", "2026-01-01", "u"] for c in ("200", "300")]
+         + [["200", "BETA ADVISORS", e, "other", "", "", "21", "2026-01-01", "u"]
+            for e in ("amy@betaadv.com", "gone@betaadv.com", "sam@consult.com")]
+         + [["300", "X", "sam@consult.com", "other", "", "", "9", "2026-01-01", "u"]])
     ac = root / "raw" / "adv_current" / d / "100.txt.gz"
     ac.parent.mkdir(parents=True)
     ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"

@@ -10,7 +10,7 @@ It answers questions like:
 - Which custodian, private-fund administrator or wrap sponsor does a firm use?
 - How fast is a firm growing once market returns are taken out, compared with its peers?
 - What's in a firm's 13F, and which ETF families does it hold?
-- What is a given advisor's work email? Found on the firm's own site, or guessed and then verified (with the enrichment scripts and your own verifier key; emails are never in the data release).
+- What is a given advisor's work email? Found on the firm's own site, or guessed and then verified (with the enrichment scripts and your own verifier key; crawled and guessed emails are never in the data release).
 
 <p align="center"><img src="docs/demo.png" alt="Claude answering 'Which Colorado RIAs over $1B gained a team of advisors this year?' with one RIAGraph team_moves call: a table of receiving firms, where each team came from, size, month and office" width="760"></p>
 <p align="center"><sub>A real answer, shortened: one <code>team_moves</code> call, about 20 seconds.</sub></p>
@@ -108,6 +108,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `form_d.py` | Private offerings since 2008: issuers, broker-dealers and reps paid to sell them, executives, links to RIAs | SEC Form D data sets |
 | `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them | DOL Form 5500 |
 | `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
+| `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
 
 ### Typical order
 
@@ -164,6 +165,12 @@ gh release create data-$(date +%Y-%m) data/release/<date>/riagraph.duckdb.gz dat
 ```
 
 Only the tables and columns listed in `riagraph/release.py` (`TABLES`) are shipped. Crawled emails and enrichment output never ship.
+
+The only emails a release can hold are the ones firms print in their own Form ADV Part 2A brochures (`scripts/brochure_emails.py`, table `brochure_emails`, with the source brochure and its date). That table ships only with `riagraph release build --ship-emails`. Free-mail, regulator and third-party addresses are left out, and so is anyone on the opt-out list. To keep an address (or a whole domain) out of every future release:
+
+```sh
+.venv/bin/riagraph release optout someone@firm.com     # or @firm.com; stores only a sha256 hash in config/email_optout.txt
+```
 
 ## Tests
 

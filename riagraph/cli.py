@@ -4,7 +4,8 @@
   riagraph data status|update [--if-newer]   show / download the monthly release (checked daily on its own)
   riagraph query "SELECT ..." [--csv [-o file.csv]]   run read-only SQL, print JSON (or every row as CSV)
   riagraph chart "SELECT ..."       chart a query: text chart here, full chart in the browser
-  riagraph release build [--data data] [--out data/release/<date>]   build a release from pipeline outputs
+  riagraph release build [--data data] [--out data/release/<date>] [--ship-emails]   build a release
+  riagraph release optout EMAIL|@DOMAIN   keep an address (or a whole domain) out of every future release
   riagraph release check DIR [--against manifest|url]   stop a broken build from shipping (exit 1 + reasons)
 """
 
@@ -53,11 +54,15 @@ def main(argv=None):
     c.add_argument("--title")
     c.add_argument("--no-open", action="store_true", help="write the HTML file but don't open the browser")
     r = sub.add_parser("release")
-    r.add_argument("action", choices=["build", "check"])
-    r.add_argument("dir", nargs="?", help="check: the built release directory (holds manifest.json)")
+    r.add_argument("action", choices=["build", "check", "optout"])
+    r.add_argument("dir", nargs="?", help="check: the built release directory (holds manifest.json); "
+                                          "optout: the email or @domain")
     r.add_argument("--data", default="data")
     r.add_argument("--out")
     r.add_argument("--against", help="check: manifest file or URL to compare with (default: the published release)")
+    r.add_argument("--ship-emails", action="store_true",
+                   help="build: include brochure_emails (off until the legal review clears it)")
+    r.add_argument("--optout-file", help="opt-out list (default: config/email_optout.txt in this repo)")
     a = ap.parse_args(argv)
 
     if a.cmd == "mcp":
@@ -97,6 +102,20 @@ def main(argv=None):
                 return
         else:
             out = queries.sql(con, a.sql, a.limit)
+    elif a.action == "optout":
+        from riagraph import release
+        if not a.dir or "@" not in a.dir:
+            ap.error("release optout needs an email or @domain")
+        path = Path(a.optout_file) if a.optout_file else release.OPTOUT
+        h = release.optout_hash(a.dir)
+        have = path.read_text().split() if path.exists() else []
+        if h not in have:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("a") as fh:
+                if not have:
+                    fh.write("# sha256 of a lowercased email or @domain; add with: riagraph release optout ADDRESS\n")
+                fh.write(h + "\n")
+        out = {"added": h not in have, "hash": h, "file": str(path)}
     elif a.action == "check":
         from riagraph import release
         against = a.against or f"{data._base()}/manifest.json"
@@ -122,7 +141,8 @@ def main(argv=None):
     else:
         from riagraph import release
         out = release.build(a.data, a.out or f"{a.data}/release/{date.today().isoformat()}",
-                            log=lambda m: print(m, file=sys.stderr))
+                            log=lambda m: print(m, file=sys.stderr), ship_emails=a.ship_emails,
+                            **({"optout": a.optout_file} if a.optout_file else {}))
     json.dump(out, sys.stdout, indent=2, default=str)
     print()
     if isinstance(out, dict) and "error" in out:
