@@ -36,8 +36,8 @@ IPs, which is why the IP limit is loose and the box-wide caps above are the real
 - `report.sh` daily 08:00: yesterday's requests, tool calls, clients, 429s, errors, p95, top tools →
   `/var/log/riagraph-daily.log`.
 - Alerts go to syslog (`journalctl -t riagraph`) and to Slack when `ALERT_WEBHOOK=...` is in `/etc/riagraph/alert.env` (root 600).
-- From outside: `.github/workflows/uptime.yml` every 15 min (health + a real tool call); turn it on by setting the
-  repository variable `UPTIME_URL=https://mcp.riagraph.com`. A failed run emails the owner.
+- From outside: `.github/workflows/uptime.yml` every 15 min (health + a real tool call) against
+  https://mcp.riagraph.com (override with the repository variable `UPTIME_URL`). A failed run emails the owner.
 
 ## Common fixes
 - Roll back data: `sudo mv /opt/riagraph/data/riagraph.duckdb.prev /opt/riagraph/data/riagraph.duckdb` (server reopens it).
