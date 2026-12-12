@@ -1,0 +1,4 @@
+# /etc/cron.d/riagraph  (installed by deploy/deploy.sh)
+*/5 * * * * root /usr/local/lib/riagraph/watchdog.sh
+15 5 * * * root /usr/local/lib/riagraph/refresh.sh >> /var/log/riagraph-refresh.log 2>&1
+0 8 * * * root /usr/local/lib/riagraph/report.sh

@@ -1,0 +1,27 @@
+# docker compose -f /opt/riagraph/src/deploy/compose.yml up -d --build   (deploy/deploy.sh does this)
+name: riagraph
+services:
+  mcp:
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    image: riagraph-mcp:latest
+    container_name: riagraph-mcp
+    restart: unless-stopped
+    ports: ["127.0.0.1:8095:8095"]          # never public; Caddy proxies /mcp and /health only
+    volumes: ["/opt/riagraph/data:/data:ro"]
+    environment:
+      RIAGRAPH_HOSTS: mcp.riagraph.com,localhost,127.0.0.1
+      RIAGRAPH_TRUSTED_PROXIES: 172.31.95.1   # the bridge gateway: what Caddy's connections arrive from
+    # hard caps so it can never starve the other services on the box
+    cpus: 1.5
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    pids_limit: 256
+    read_only: true
+    tmpfs: ["/tmp:size=512m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: 20m, max-file: "10"}}
+    networks: [rg]
+networks:
+  rg:
+    ipam: {config: [{subnet: 172.31.95.0/24, gateway: 172.31.95.1}]}

@@ -4,6 +4,7 @@ RIAGRAPH_DB    use this database file (e.g. one you built with `riagraph release
 RIAGRAPH_HOME  download folder (default ~/.riagraph)
 RIAGRAPH_RELEASE_URL  where releases are served (default: this repo's latest GitHub release)
 RIAGRAPH_NO_AUTO_UPDATE  set to turn off the daily check for a newer release
+RIAGRAPH_THREADS / RIAGRAPH_MEMORY_LIMIT / RIAGRAPH_TEMP_DIR  DuckDB limits (the hosted server caps all three)
 RIAGRAPH_GH_TOKEN / GH_TOKEN / GITHUB_TOKEN  used for the default GitHub release while the repo is private
 
 Once a day the CLI and the MCP server compare the release's manifest.json (a few KB) with the installed one; when a
@@ -155,8 +156,12 @@ def auto_update():
 
 def connect(path=None):
     """Read-only, with no file or network access from SQL, locked so a query can't turn either back on."""
-    return duckdb.connect(str(path or db_path()), read_only=True,
-                          config={"enable_external_access": False, "lock_configuration": True})
+    config = {"enable_external_access": False}
+    for env, key in (("RIAGRAPH_THREADS", "threads"), ("RIAGRAPH_MEMORY_LIMIT", "memory_limit"),
+                     ("RIAGRAPH_TEMP_DIR", "temp_directory")):
+        if os.environ.get(env):
+            config[key] = int(os.environ[env]) if key == "threads" else os.environ[env]
+    return duckdb.connect(str(path or db_path()), read_only=True, config={**config, "lock_configuration": True})
 
 
 def status():

@@ -1,6 +1,7 @@
 """riagraph command.
 
   riagraph mcp                      run the MCP server over stdio (what agents connect to)
+  riagraph serve [--host 127.0.0.1] [--port 8095]   the hosted MCP server over HTTP (see riagraph/hosted.py)
   riagraph data status|update [--if-newer]   show / download the monthly release (checked daily on its own)
   riagraph query "SELECT ..." [--csv [-o file.csv]]   run read-only SQL, print JSON (or every row as CSV)
   riagraph chart "SELECT ..."       chart a query: text chart here, full chart in the browser
@@ -36,6 +37,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="riagraph", description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("mcp")
+    sv = sub.add_parser("serve")
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8095)
     d = sub.add_parser("data")
     d.add_argument("action", choices=["status", "update"])
     d.add_argument("--if-newer", action="store_true", help="download only if the release is newer than yours")
@@ -68,6 +72,10 @@ def main(argv=None):
     if a.cmd == "mcp":
         from riagraph import server
         server.main()
+        return
+    if a.cmd == "serve":
+        from riagraph import hosted
+        hosted.main(a.host, a.port)
         return
     from riagraph import data
     if a.cmd in ("chart", "query"):

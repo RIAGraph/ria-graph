@@ -40,10 +40,32 @@ CAN-SPAM note in README). Then pass `--ship-emails` in the monthly job.
 
 ## 2. Hosted remote MCP on Hetzner
 
-Goal: paste one URL into claude.ai Settings → Connectors, nothing to install. Outline (detail when started):
-streamable-HTTP transport from the same `riagraph.server` tools; read-only DuckDB; per-IP rate limits; no auth for
-the free tier; Caddy TLS; deploy script + healthcheck; README "Connect in one step". Server choice and cost need
-Christian's OK (Hetzner order = money). Then decide whether to move the refresh pipeline (≈17 GB, 5 launchd jobs).
+**Goal.** Anyone pastes `https://mcp.riagraph.com/mcp` into claude.ai Settings → Connectors. Open (no key) for now
+(Christian, 2026-12-12), on the existing box `nightly-runner` (4 vCPU, 7.6 GB, shared with itsaplan, the annuity
+engine and carrier-product-db), so it must never be able to hurt those.
+
+**Server** (`riagraph serve`, `riagraph/hosted.py`): the same tools over streamable HTTP, minus the ones that only
+make sense locally (`update_data`, `export_csv`; `chart` returns the text chart, no HTML file).
+- `/mcp` (MCP), `/health` (runs a real query; 503 if the data can't be read), `/stats` (loopback only: counts,
+  errors, 429s, p50/p95 per tool, in-flight, data date).
+- Rate limits keyed by MCP session (claude.ai traffic all comes from Anthropic's IPs, so per-IP alone would throttle
+  every claude.ai user together): per session, per IP (looser), plus a cap on queries running at once.
+- Every tool call has a time limit (DuckDB interrupt); DuckDB threads and memory capped; no file or network access
+  from SQL (already locked); request body capped.
+- One JSON log line per request: time, tool, status, ms, session/IP as a salted hash (no raw IPs stored).
+
+**Box** (`deploy/`): Docker container on 127.0.0.1 only, hard limits (1.5 CPU, 1.5 GB, pids), read-only root,
+non-root, all capabilities dropped, restart unless-stopped, healthcheck, log rotation. Caddy proxies only `/mcp` and
+`/health` for mcp.riagraph.com (added once DNS points at the box).
+- `watchdog.sh` (cron, 5 min): health fails twice → restart + alert; disk > 90% → alert.
+- `refresh.sh` (cron, daily): download a newer release into a staging dir, smoke-test it, swap atomically, keep the
+  previous file; health fails after the swap → roll back + alert. Needs the repo public (Monday) or a token.
+- `report.sh` (cron, daily): yesterday's usage from `/stats` and the logs.
+- Alerts go to a Slack webhook in `/etc/riagraph/alert.env` (Christian supplies it); until then to syslog.
+- Outside the box: GitHub Actions uptime check every 15 min against the public URL (a failed run emails the owner).
+
+**Tests first:** health, tool calls over HTTP, hosted tool set, rate limits, query timeout, `/stats` loopback-only,
+log lines carry no raw IP, DuckDB limits from env.
 
 ## 3. Bring-your-own-key enrichment
 

@@ -1,0 +1,25 @@
+# Checks the hosted MCP server from outside every 15 minutes. A failed run emails the repo owner.
+# Off until the repository variable UPTIME_URL is set (e.g. https://mcp.riagraph.com).
+name: uptime
+on:
+  schedule: [{cron: "*/15 * * * *"}]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  check:
+    if: vars.UPTIME_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: health
+        run: curl -fsS -m 20 --retry 2 --retry-delay 10 "${{ vars.UPTIME_URL }}/health" | jq -e '.ok'
+      - name: a real tool call
+        run: |
+          H=(-H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json')
+          sid=$(curl -fsS -m 20 -D - -o /dev/null "${H[@]}" "${{ vars.UPTIME_URL }}/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"uptime","version":"1"}}}' \
+                | tr -d '\r' | awk -F': ' 'tolower($1)=="mcp-session-id"{print $2}')
+          S=(-H "mcp-session-id: $sid" -H 'mcp-protocol-version: 2025-06-18')
+          curl -fsS -m 20 "${H[@]}" "${S[@]}" "${{ vars.UPTIME_URL }}/mcp" -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+          curl -fsS -m 30 "${H[@]}" "${S[@]}" "${{ vars.UPTIME_URL }}/mcp" \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"search_firms","arguments":{"name":"wealth","limit":1}}}' \
+            | jq -e '.result.structuredContent.firms | length == 1'

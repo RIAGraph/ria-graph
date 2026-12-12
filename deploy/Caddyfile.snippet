@@ -1,0 +1,19 @@
+# Append to /etc/caddy/Caddyfile once DNS for mcp.riagraph.com points at the box, then: caddy validate && reload.
+# No access log here on purpose: the app logs hashed clients only.
+mcp.riagraph.com {
+	request_body {
+		max_size 256KB
+	}
+	@app path /mcp /mcp/ /health
+	handle @app {
+		reverse_proxy 127.0.0.1:8095 {
+			flush_interval -1
+			transport http {
+				response_header_timeout 60s
+			}
+		}
+	}
+	handle {
+		respond "RIAGraph MCP server. In Claude: Settings > Connectors > Add custom connector > https://mcp.riagraph.com/mcp" 200
+	}
+}

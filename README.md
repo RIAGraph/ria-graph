@@ -155,6 +155,10 @@ MILLIONVERIFIER_API_KEY=... .venv/bin/python scripts/enrich.py probe --dir data/
 
 Verification uses your own MillionVerifier key. More providers (Apollo, Clay, Hunter and others) are planned the same way: you supply your own key and account. How you contact people is on you: follow CAN-SPAM, state privacy laws and, if you are a regulated firm, your own SEC/FINRA communication rules.
 
+## Hosted server (maintainers)
+
+`riagraph serve` runs the same tools over HTTP for claude.ai custom connectors, with rate limits, query time limits and resource caps. Deploy, monitoring and fail-safes: [`deploy/README.md`](deploy/README.md).
+
 ## Monthly release (maintainers)
 
 ```sh

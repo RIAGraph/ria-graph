@@ -1,4 +1,7 @@
-"""MCP server (stdio): `riagraph mcp`. Add to Claude Code with `claude mcp add riagraph -- riagraph mcp`."""
+"""MCP server (stdio): `riagraph mcp`. Add to Claude Code with `claude mcp add riagraph -- riagraph mcp`.
+
+build_server(hosted=Limits) is the variant `riagraph serve` puts on the web (riagraph/hosted.py): no tools that write
+files or download, a cap on queries running at once, and a time limit on each."""
 
 import threading
 from typing import Any
@@ -22,13 +25,15 @@ load into Clay, Apollo or a spreadsheet, use export_csv. Every answer carries as
 class _DB:
     """One shared read-only connection, opened lazily; downloads the dataset on first use if it isn't there."""
 
-    def __init__(self):
+    def __init__(self, download=True):
+        self.download = download  # False on the hosted server: never fetch from a request
         self.con = None
         self.opened = None
         self.lock = threading.Lock()
 
     def get(self):
-        data.auto_update()
+        if self.download:
+            data.auto_update()
         with self.lock:
             path = data.db_path()
             if self.con is not None and self._stat(path) != self.opened:
@@ -36,6 +41,8 @@ class _DB:
                 self.con = None
             if self.con is None:
                 if not path.exists():
+                    if not self.download:
+                        raise FileNotFoundError(f"no data at {path}")
                     data.update()
                 self.con = data.connect()
                 self.opened = self._stat(path)
@@ -56,29 +63,76 @@ class _DB:
             self.con = None
 
 
-def build_server():
-    db = _DB()
-    srv = MCPServer("riagraph", instructions=INSTRUCTIONS)
+HOSTED_INSTRUCTIONS = INSTRUCTIONS.replace(
+    "or the user asks for a chart/graph, use the chart tool. For a list to\nload into Clay, Apollo or a spreadsheet, "
+    "use export_csv.",
+    "or the user asks for a chart/graph, use the chart tool (put its text_chart in a code block).")
+
+
+def build_server(hosted=None):
+    db = _DB(download=not hosted)
+    srv = MCPServer("riagraph", instructions=HOSTED_INSTRUCTIONS if hosted else INSTRUCTIONS)
+    slots = threading.BoundedSemaphore(hosted.max_inflight) if hosted else None
+    # free-form SQL and charts may hold at most half the slots, so the fast purpose-built tools always have room
+    sql_slots = threading.BoundedSemaphore(max(1, hosted.max_inflight // 2)) if hosted else None
 
     def run(fn, *a, **kw) -> dict[str, Any]:
+        if slots is None:
+            try:
+                return fn(db.get(), *a, **kw)
+            except Exception as e:  # noqa: BLE001 - report to the agent instead of failing the call
+                return {"error": f"{type(e).__name__}: {e}"}
+        from riagraph import charts
+        free_form = fn in (queries.sql, charts.make_chart)
+        busy = {"error": "the server is busy; try again in a few seconds"}
+        if free_form and not sql_slots.acquire(timeout=hosted.queue_wait):
+            return busy
+        if not slots.acquire(timeout=hosted.queue_wait):
+            if free_form:
+                sql_slots.release()
+            return busy
+        fired = threading.Event()
         try:
-            return fn(db.get(), *a, **kw)
-        except Exception as e:  # noqa: BLE001 - report to the agent instead of failing the call
-            return {"error": f"{type(e).__name__}: {e}"}
+            cur = db.get()
+
+            def stop():
+                fired.set()
+                cur.interrupt()
+            timer = threading.Timer(hosted.query_timeout, stop)
+            timer.start()
+            try:
+                out = fn(cur, *a, **kw)
+            finally:
+                timer.cancel()
+        except Exception as e:  # noqa: BLE001
+            out = {"error": f"{type(e).__name__}: {e}"}
+        finally:
+            slots.release()
+            if free_form:
+                sql_slots.release()
+        if fired.is_set():
+            return {"error": f"query stopped: over the {hosted.query_timeout:g} s time limit. Filter, aggregate or "
+                             "LIMIT it, or use the purpose-built tools (search_firms, firm_profile, ...)."}
+        return out
 
     @srv.tool()
     def data_status() -> dict[str, Any]:
         """Where the dataset is, its data date (as_of), and whether it is installed."""
-        return data.status()
+        st = data.status()
+        if hosted:
+            st = {k: v for k, v in st.items() if k in ("installed", "as_of", "built", "tables", "size_mb")}
+        return st
 
-    @srv.tool()
-    def update_data() -> dict[str, Any]:
-        """Download the latest monthly release (a few hundred MB). Run when data_status shows it is missing or old."""
-        db.reset()
-        try:
-            return {"updated": True, **data.update()}
-        except Exception as e:  # noqa: BLE001
-            return {"error": f"download failed: {e}"}
+    if not hosted:
+        @srv.tool()
+        def update_data() -> dict[str, Any]:
+            """Download the latest monthly release (a few hundred MB). Run when data_status shows it is missing or
+            old."""
+            db.reset()
+            try:
+                return {"updated": True, **data.update()}
+            except Exception as e:  # noqa: BLE001
+                return {"error": f"download failed: {e}"}
 
     @srv.tool()
     def describe_tables(table: str | None = None) -> dict[str, Any]:
@@ -148,7 +202,11 @@ def build_server():
         Default: line for years/dates, hbar for names. Order and LIMIT the rows in SQL (top 15-30 reads best).
         """
         from riagraph import charts
-        return run(charts.make_chart, query, kind=kind, x=x, y=y, series=series, title=title)
+        return run(charts.make_chart, query, kind=kind, x=x, y=y, series=series, title=title, save=not hosted)
+
+    if hosted:
+        srv.db = db
+        return srv
 
     @srv.tool()
     def export_csv(query: str, name: str | None = None) -> dict[str, Any]:

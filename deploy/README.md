@@ -1,0 +1,46 @@
+# Hosted MCP server (maintainers)
+
+`riagraph serve` in a capped Docker container on the shared Hetzner box (`nightly-runner`), behind Caddy at
+`https://mcp.riagraph.com/mcp`. Open, no key. Code: `riagraph/hosted.py`. Plan: `docs/plans/2026-12-12-riagraph-next.md`.
+
+## Deploy
+```sh
+deploy/deploy.sh                 # rsync code -> /opt/riagraph/src, rebuild, install ops scripts + /etc/cron.d/riagraph, check /health
+```
+First time only: copy the data (`rsync ~/.riagraph/riagraph.duckdb ~/.riagraph/manifest.json nightly-runner:/opt/riagraph/data/`,
+then `chown root:root`, `chmod 644`), and once DNS points at the box append `deploy/Caddyfile.snippet` to
+`/etc/caddy/Caddyfile` (`sudo cp` a backup first, `caddy validate --config /etc/caddy/Caddyfile`, `sudo systemctl reload caddy`).
+
+## What protects the rest of the box
+| Limit | Value | Where |
+|---|---|---|
+| CPU / RAM / processes | 1.5 cores, 1.5 GB (no swap), 256 | `compose.yml` |
+| DuckDB | 2 threads, 1 GB, no file or network access from SQL | `Dockerfile` env, `data.connect` |
+| Queries at once | 4 (SQL/chart at most 2, so fast tools always have room); wait 10 s, then "busy" | `RIAGRAPH_MAX_INFLIGHT` |
+| Time per query | 20 s, then interrupted | `RIAGRAPH_QUERY_TIMEOUT` |
+| Rate | 60/min per MCP session (burst 20), 600/min per client IP (burst 120) | `RIAGRAPH_*_PER_MIN` |
+| Request size | 256 KB | Caddy + app |
+| Exposure | port bound to 127.0.0.1; Caddy forwards only `/mcp`, `/health`; read-only root and data; non-root; all capabilities dropped | `compose.yml` |
+
+New MCP clients don't send a session id, so for them the per-IP limit applies. claude.ai traffic arrives from Anthropic's
+IPs, which is why the IP limit is loose and the box-wide caps above are the real fail-safe.
+
+## Monitoring and alerts
+- `curl -s 127.0.0.1:8095/stats` on the box: requests, 5xx, 429s, sessions, p50/p95 per tool, data date.
+- Logs: `sudo docker logs riagraph-mcp` (one JSON line per request; clients/sessions are daily-salted hashes, no IPs).
+- `/usr/local/lib/riagraph/watchdog.sh` every 5 min: starts a stopped container, restarts after 2 failed health checks,
+  reports Docker restarts (crash/out of memory), 20+ errors or 500+ rate-limited requests in 5 min, disk ≥ 90%.
+  Alerts fire on a change of state only.
+- `refresh.sh` daily 05:15: newer release → download → smoke test (10k+ firms) → atomic swap (old kept as `.prev`)
+  → roll back if `/health` fails. Log `/var/log/riagraph-refresh.log`.
+- `report.sh` daily 08:00: yesterday's requests, tool calls, clients, 429s, errors, p95, top tools →
+  `/var/log/riagraph-daily.log`.
+- Alerts go to syslog (`journalctl -t riagraph`) and to Slack when `ALERT_WEBHOOK=...` is in `/etc/riagraph/alert.env` (root 600).
+- From outside: `.github/workflows/uptime.yml` every 15 min (health + a real tool call); turn it on by setting the
+  repository variable `UPTIME_URL=https://mcp.riagraph.com`. A failed run emails the owner.
+
+## Common fixes
+- Roll back data: `sudo mv /opt/riagraph/data/riagraph.duckdb.prev /opt/riagraph/data/riagraph.duckdb` (server reopens it).
+- Tighten limits: edit env in `compose.yml` (e.g. `RIAGRAPH_IP_PER_MIN`), then `deploy/deploy.sh`.
+- Take it offline: `sudo docker compose -f /opt/riagraph/src/deploy/compose.yml down` (the watchdog would restart a
+  stopped container, so also `sudo rm /etc/cron.d/riagraph`).

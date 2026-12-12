@@ -240,7 +240,9 @@ def _slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60] or "chart"
 
 
-def make_chart(con, query, kind=None, x=None, y=None, series=None, title=None, open_browser=True, limit=500):
+def make_chart(con, query, kind=None, x=None, y=None, series=None, title=None, open_browser=True, limit=500,
+               save=True):
+    """save=False (the hosted server): no HTML file, just the text chart."""
     r = queries.sql(con, query, limit)
     if "error" in r:
         return r
@@ -262,13 +264,15 @@ def make_chart(con, query, kind=None, x=None, y=None, series=None, title=None, o
         return {"error": f"kind must be one of {list(KINDS)}"}
     as_of = queries.as_of(con)
     title = title or f"{y} by {x}"
-    out_dir = data.home() / "charts"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{dt.datetime.now():%Y-%m-%d-%H%M%S}-{_slug(title)}.html"
-    path.write_text(html_chart(rows, x, y, kind, title, series, as_of))
-    opened = bool(open_browser and not os.environ.get("RIAGRAPH_NO_OPEN"))
+    path = None
+    if save:
+        out_dir = data.home() / "charts"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / f"{dt.datetime.now():%Y-%m-%d-%H%M%S}-{_slug(title)}.html"
+        path.write_text(html_chart(rows, x, y, kind, title, series, as_of))
+    opened = bool(save and open_browser and not os.environ.get("RIAGRAPH_NO_OPEN"))
     if opened:
         webbrowser.open(path.as_uri())
     return {"as_of": as_of, "title": title, "kind": kind, "x": x, "y": y, "series": series,
-            "row_count": len(rows), "truncated": r["truncated"], "path": str(path), "opened_in_browser": opened,
+            "row_count": len(rows), "truncated": r["truncated"], "path": str(path) if path else None, "opened_in_browser": opened,
             "text_chart": text_chart(rows, x, y, kind, series)}
