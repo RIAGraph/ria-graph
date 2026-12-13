@@ -229,3 +229,30 @@ def summary_lines(out):
         lines.append(f"{p['provider']}: looked up {p['looked_up']}, found {p['found']}, "
                      f"credits used about {p['credits_used']}" + (f" (stopped: {p['stopped']})" if p["stopped"] else ""))
     return lines + out["notes"]
+
+
+MCP_CAP, HOSTED_CAP, PREVIEW = 500, 200, 20
+GUESS_COLUMNS = ("guessed_email", "pattern", "evidence", "confidence")
+
+
+def mcp_enrich(con, crds=None, sql=None, provider=None, recheck=False, fmt="plain", all_rows=False, hosted=False):
+    """The MCP tool. Local: writes the CSV and returns summary + first rows + path. Hosted: no guesses, no
+    provider, no file; returns the rows (brochure emails, plus name and domain for the rest)."""
+    import datetime as dt
+
+    from riagraph import data, providers, queries
+    if hosted:
+        if provider:
+            return {"error": "the hosted server takes no keys: install RIAGraph locally (uvx riagraph) to use your "
+                             "own Hunter or Apollo key"}
+        out = run(con, crds=crds, sql=sql, guesses=False, cap=HOSTED_CAP)
+        rows = [{k: v for k, v in r.items() if k not in GUESS_COLUMNS} for r in out["rows"]]
+        return {"as_of": queries.as_of(con), "summary": out["summary"], "notes": out["notes"], "rows": rows}
+    client = providers.get(provider) if provider else None
+    out = run(con, crds=crds, sql=sql, provider=client, recheck=recheck, cap=MCP_CAP)
+    path = data.home() / "exports" / f"{dt.datetime.now():%Y-%m-%d-%H%M%S}-enrich-{fmt}.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = write_csv(out["rows"], fmt, path=path, all_rows=all_rows)
+    return {"as_of": queries.as_of(con), "summary": out["summary"], "notes": out["notes"],
+            **({"provider": out["provider"]} if "provider" in out else {}),
+            "path": str(path), "rows_written": n, "rows": out["rows"][:PREVIEW]}

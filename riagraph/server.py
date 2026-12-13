@@ -19,7 +19,7 @@ recent_events lists advisor moves, new registrations, AUM changes; team_moves li
 Prefer these tools: they answer in one call. For anything else, call describe_tables once,
 then write DuckDB SQL with the sql tool. When a trend, ranking or comparison would read better as a picture,
 or the user asks for a chart/graph, use the chart tool. For a list to
-load into Clay, Apollo or a spreadsheet, use export_csv. Every answer carries as_of (the data date): say it when you report."""
+load into Clay, Apollo or a spreadsheet, use export_csv. For contact emails of chosen reps, use enrich. Every answer carries as_of (the data date): say it when you report."""
 
 
 class _DB:
@@ -65,8 +65,10 @@ class _DB:
 
 HOSTED_INSTRUCTIONS = INSTRUCTIONS.replace(
     "or the user asks for a chart/graph, use the chart tool. For a list to\nload into Clay, Apollo or a spreadsheet, "
-    "use export_csv.",
-    "or the user asks for a chart/graph, use the chart tool (put its text_chart in a code block).")
+    "use export_csv. For contact emails of chosen reps, use enrich.",
+    "or the user asks for a chart/graph, use the chart tool (put its text_chart in a code block). For contact "
+    "emails of chosen reps, use enrich (brochure emails only here; guesses and the user's own Hunter/Apollo key need "
+    "a local install).")
 
 
 def build_server(hosted=None):
@@ -82,8 +84,8 @@ def build_server(hosted=None):
                 return fn(db.get(), *a, **kw)
             except Exception as e:  # noqa: BLE001 - report to the agent instead of failing the call
                 return {"error": f"{type(e).__name__}: {e}"}
-        from riagraph import charts
-        free_form = fn in (queries.sql, charts.make_chart)
+        from riagraph import charts, enrich
+        free_form = fn in (queries.sql, charts.make_chart, enrich.mcp_enrich)
         busy = {"error": "the server is busy; try again in a few seconds"}
         if free_form and not sql_slots.acquire(timeout=hosted.queue_wait):
             return busy
@@ -203,6 +205,23 @@ def build_server(hosted=None):
         """
         from riagraph import charts
         return run(charts.make_chart, query, kind=kind, x=x, y=y, series=series, title=title, save=not hosted)
+
+    @srv.tool()
+    def enrich(crds: list[str] | None = None, sql: str | None = None, provider: str | None = None,
+               recheck: bool = False, format: str = "plain", all_rows: bool = False) -> dict[str, Any]:
+        """Contact emails for chosen reps: give rep CRDs, or a read-only SELECT returning a crd column.
+
+        Each row says where its email came from (method): brochure = the rep's own address from their firm's SEC
+        brochure; guessed = built from the firm's email format (local installs only, in guessed_email, never in
+        email; tell the user it is unverified); none = not found, but first, last, firm and domain are there for
+        Apollo, Hunter or Clay. provider = hunter|apollo looks up the rest with the user's own key from
+        HUNTER_API_KEY / APOLLO_API_KEY (local only; recheck=True also checks guesses). format = plain|clay|apollo|
+        hunter shapes the CSV for that tool's import; apollo/hunter files hold only reps still missing an email
+        unless all_rows. Local: writes a CSV (give the user the path) and returns the first rows. Over ~100 reps
+        with a provider, suggest the CLI: riagraph enrich."""
+        from riagraph import enrich as en
+        return run(en.mcp_enrich, crds=crds, sql=sql, provider=provider, recheck=recheck, fmt=format,
+                   all_rows=all_rows, hosted=bool(hosted))
 
     if hosted:
         srv.db = db

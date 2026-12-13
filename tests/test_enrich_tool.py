@@ -207,3 +207,47 @@ def test_cli_enrich_with_provider(tmp_path, monkeypatch, capsys):
     assert "jroe@acmewealth.com" in text and "sk_SECRET" not in text
     err = capsys.readouterr().err
     assert "hunter: looked up 1" in err and "sk_SECRET" not in err
+
+
+def _mcp(tmp_path, monkeypatch, args, hosted_limits=None):
+    import asyncio
+
+    from mcp import Client
+
+    from riagraph import server
+    if not (tmp_path / "rel").exists():
+        _cli_db(tmp_path, monkeypatch)
+
+    async def go():
+        async with Client(server.build_server(hosted=hosted_limits)) as c:
+            names = {t.name for t in (await c.list_tools()).tools}
+            return names, await c.call_tool("enrich", args)
+    return asyncio.run(go())
+
+
+def test_mcp_enrich_local_writes_file(tmp_path, monkeypatch):
+    names, res = _mcp(tmp_path, monkeypatch, {"crds": ["1", "2", "6"], "format": "clay"})
+    out = res.structured_content
+    assert "enrich" in names and not res.is_error
+    assert out["summary"]["by_method"] == {"brochure": 1, "guessed": 2, "none": 0}
+    assert out["path"] and open(out["path"]).readline().startswith("crd,first,last")
+    assert out["rows"][1]["guessed_email"] == "john.roe@acmewealth.com" and out["rows_written"] == 3
+
+
+def test_mcp_enrich_local_provider_needs_env_key(tmp_path, monkeypatch):
+    monkeypatch.delenv("APOLLO_API_KEY", raising=False)
+    _, res = _mcp(tmp_path, monkeypatch, {"crds": ["2"], "provider": "apollo"})
+    assert "APOLLO_API_KEY" in res.structured_content["error"]
+
+
+def test_mcp_enrich_hosted_no_guesses_no_provider_no_file(tmp_path, monkeypatch):
+    from riagraph import hosted
+    limits = hosted.Limits()
+    names, res = _mcp(tmp_path, monkeypatch, {"sql": "select crd from people where crd in ('1', '2', '6')"}, limits)
+    out = res.structured_content
+    assert "enrich" in names and "path" not in out
+    assert "guess" not in str(out["rows"]) and {r["method"] for r in out["rows"]} == {"brochure", "none"}
+    assert out["rows"][0]["email"] == "jane.doe@acmewealth.com"
+    assert not (tmp_path / "home" / "exports").exists()
+    _, res = _mcp(tmp_path, monkeypatch, {"crds": ["2"], "provider": "hunter"}, limits)
+    assert "install RIAGraph locally" in res.structured_content["error"]
