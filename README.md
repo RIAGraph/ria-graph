@@ -10,7 +10,7 @@ It answers questions like:
 - Which custodian, private-fund administrator or wrap sponsor does a firm use?
 - How fast is a firm growing once market returns are taken out, compared with its peers?
 - What's in a firm's 13F, and which ETF families does it hold?
-- What is a given advisor's work email? `riagraph enrich` gives the address the firm printed in its SEC brochure, a guess from the firm's email format, or hands the rest to your own Hunter or Apollo key (guesses and lookups never enter the data release).
+- What is a given advisor's work email? `enrich` returns the address the firm printed in its SEC brochure, or looks it up with **your own [Hunter](https://hunter.io) account** (free plan works). In a 20-rep test at small RIAs with no published email, Hunter found 19.
 
 <p align="center"><img src="docs/demo.png" alt="Claude answering 'Which Colorado RIAs over $1B gained a team of advisors this year?' with one RIAGraph team_moves call: a table of receiving firms, where each team came from, size, month and office" width="760"></p>
 <p align="center"><sub>A real answer, shortened: one <code>team_moves</code> call, about 20 seconds.</sub></p>
@@ -37,7 +37,7 @@ Then ask things like:
 
 From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph query "select count(*) from firms"`.
 
-**Freshness.** The free release is rebuilt monthly; `data_status` shows its date. Once a day RIAGraph checks the release's small `manifest.json` and, when a newer release is out, downloads it in the background; queries keep answering from the old copy until the new one is swapped in. Set `RIAGRAPH_NO_AUTO_UPDATE=1` to turn this off. A daily feed (moves, new registrations, AUM changes) and contact enrichment are on the hosted plan.
+**Freshness.** The free release is rebuilt monthly; `data_status` shows its date. Once a day RIAGraph checks the release's small `manifest.json` and, when a newer release is out, downloads it in the background; queries keep answering from the old copy until the new one is swapped in. Set `RIAGRAPH_NO_AUTO_UPDATE=1` to turn this off. A daily feed (moves, new registrations, AUM changes) is on the hosted plan.
 
 | Tool | What it does |
 |---|---|
@@ -48,6 +48,7 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 | `team_moves` | Teams that moved together, by receiving firm state, AUM, date or one firm (joined/left), with member names |
 | `chart` | Charts any read-only query: returns a text chart for the chat and opens an interactive chart in the browser |
 | `export_csv` | Saves every row of a query as a CSV file, for Clay, Apollo, Sheets or Excel |
+| `enrich` | Work emails for chosen reps: brochure emails, the firm's email format, then your own Hunter or Apollo key; saves an import-ready CSV |
 | `describe_tables` / `sql` | Schema and units of all 34 tables, then read-only DuckDB SQL |
 | `data_status` / `update_data` | Dataset date and location; download the latest release |
 
@@ -133,6 +134,28 @@ mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
 Each script's docstring (`python scripts/<name>.py --help`) lists its outputs and options.
 
 ## Finding contact emails (bring your own keys)
+
+### With Hunter (recommended)
+
+RIAGraph knows *who* to contact (every registered rep, their current firm and its website). [Hunter](https://hunter.io) knows their *email*. Connect the two with your own Hunter account: RIAGraph sends Hunter each rep's name and firm domain, from your machine, with your key.
+
+1. Sign up at [hunter.io](https://hunter.io). The free plan gives 50 lookups a month, and a lookup that finds nothing costs nothing.
+2. Copy your API key from your Hunter account.
+3. Give it to RIAGraph:
+   - **Shell:** add `export HUNTER_API_KEY=your-key` to `~/.zshrc` (or `~/.bashrc`), open a new terminal, then:
+     ```sh
+     riagraph enrich --hunter --sql "select e.crd from employment e join firms f on f.crd = e.firm_crd where e.\"end\" is null and f.state = 'CO' and f.aum_m between 100 and 500"
+     ```
+   - **Claude Code:** `claude mcp add riagraph -e HUNTER_API_KEY=your-key -- uvx --from git+https://github.com/RIAGraph/ria-graph riagraph mcp`, then ask "find work emails for the advisors at RIAs in Denver over $500M, using Hunter".
+   - **Claude Desktop, Cursor, other MCP clients:** add `"env": {"HUNTER_API_KEY": "your-key"}` next to `"args"` in the config above.
+
+Reps whose own address is already in their firm's SEC brochure are never sent to Hunter, so you don't spend credits on them. Each email Hunter returns comes with its score and its verification status (`valid`, or `accept_all` when the firm's mail server accepts any address). In a test on 20 reps at small RIAs with no published email, Hunter found 19 (15 `valid`, 4 `accept_all`).
+
+**Your key stays with you.** It goes from your environment straight to Hunter in a request header. It is never sent to RIAGraph, written to a file or logged. The hosted server (`mcp.riagraph.com`) takes no keys: there `enrich` returns brochure emails only, so install locally to use Hunter.
+
+Apollo works the same way (`APOLLO_API_KEY`, `--apollo`; its free plan needs an account on a work email). For Clay, export with `--format clay` and upload the CSV.
+
+### How it works
 
 Pick reps (a CSV with a `crd` column, or a query), and `riagraph enrich` writes one row per rep with an email and where it came from:
 
