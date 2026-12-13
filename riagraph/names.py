@@ -49,3 +49,15 @@ def confidence(lp):
     if lp["evidence"] >= 2 and share >= 0.6:
         return "medium"
     return "low"
+
+
+def display_name(name):
+    """'BOB SMITH JR' -> ('Bob', 'Smith') for an import file; ('', '') when there is no first + last."""
+    name = re.sub(r"\"[^\"]*\"|\([^)]*\)", " ", (name or "").split(",")[0])
+    words = []
+    for w in name.split():
+        w = w.strip(".,;:")
+        plain = re.sub(r"[^a-z]", "", unicodedata.normalize("NFKD", w).encode("ascii", "ignore").decode().lower())
+        if len(plain) > 1 and plain not in SUFFIXES:
+            words.append(w.title() if w.isupper() else w)
+    return (words[0], words[-1]) if len(words) >= 2 else ("", "")

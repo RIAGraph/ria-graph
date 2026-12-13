@@ -24,3 +24,11 @@ def test_name_tokens_suffixes_initials_accents():
 
 def test_confidence_takes_examples_and_share():
     assert names.confidence({"evidence": 3, "seen": 3}) == "high"
+
+
+def test_display_name():
+    assert names.display_name("BOB SMITH JR") == ("Bob", "Smith")
+    assert names.display_name("Mary-Kate O'Brien") == ("Mary-Kate", "O'Brien")
+    assert names.display_name("DONNA Sabatino") == ("Donna", "Sabatino")
+    assert names.display_name("J. ROBERT SMITH, CFP") == ("Robert", "Smith")
+    assert names.display_name("Cher") == ("", "") and names.display_name(None) == ("", "")

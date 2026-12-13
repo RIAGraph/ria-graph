@@ -22,8 +22,11 @@ def _json_gz(path, obj):
     path.write_bytes(gzip.compress(json.dumps(obj).encode()))
 
 
-def make_data_root(root: Path) -> Path:
-    """A tiny pipeline output tree: two firms, three reps, one move, one team."""
+def make_data_root(root: Path, enrich: bool = False) -> Path:
+    """A tiny pipeline output tree: two firms, three reps, one move, one team.
+
+    enrich=True adds reps for `riagraph enrich`: 4 BOB SMITH (ACME, brochure email in ACME's first.last format),
+    5 CARL DUAL (open at ACME and BETA, brochure email at BETA), 6 DEE NOBODY (BETA, no website, no evidence)."""
     d = "2026-01-15"
     ev = root / "events"
     _json_gz(ev / "snapshot" / "firms.json.gz", {
@@ -32,11 +35,19 @@ def make_data_root(root: Path) -> Path:
         "200": {"name": "BETA ADVISORS", "kind": "state", "reg_dt": "2019-01-01", "filed": "2025-02-01",
                 "aum_m": 80.0, "staff": 3, "advisors": 2, "city": "AUSTIN", "state": "TX"},
     })
-    _json_gz(ev / "snapshot" / "people.json.gz", {
+    people = {
         "1": {"name": "JANE DOE", "cur": {"100": ["2025-06-01", "ACME WEALTH"]}},
         "2": {"name": "JOHN ROE", "cur": {"100": ["2025-06-20", "ACME WEALTH"]}},
         "3": {"name": "AMY POE", "cur": {"200": ["2019-01-01", "BETA ADVISORS"]}},
-    })
+    }
+    if enrich:
+        people.update({
+            "4": {"name": "BOB SMITH JR", "cur": {"100": ["2020-01-01", "ACME WEALTH"]}},
+            "5": {"name": "CARL DUAL", "cur": {"100": ["2024-01-01", "ACME WEALTH"], "200": ["2018-01-01",
+                                                                                         "BETA ADVISORS"]}},
+            "6": {"name": "DEE NOBODY", "cur": {"200": ["2021-01-01", "BETA ADVISORS"]}},
+        })
+    _json_gz(ev / "snapshot" / "people.json.gz", people)
     (ev / "snapshot" / "date.txt").write_text(d)
     _csv(ev / "events_all.csv.gz",
          ["date", "type", "subject_crd", "subject_name", "firm_crd", "firm_name", "from_crd", "from_name", "city",
@@ -50,6 +61,11 @@ def make_data_root(root: Path) -> Path:
            {"crd": "2", "spells": [["100", "2025-06-20", None]], "branch": {}, "exams": [], "first": "2020-01-01"},
            {"crd": "3", "spells": [["200", "2019-01-01", None]], "branch": {"200": ["AUSTIN", "TX"]},
             "exams": ["S66"], "first": "2019-01-01"}]
+    if enrich:
+        rep += [{"crd": "4", "spells": [["100", "2020-01-01", None]], "branch": {}, "exams": [], "first": "2020-01-01"},
+                {"crd": "5", "spells": [["200", "2018-01-01", None], ["100", "2024-01-01", None]], "branch": {},
+                 "exams": [], "first": "2018-01-01"},
+                {"crd": "6", "spells": [["200", "2021-01-01", None]], "branch": {}, "exams": [], "first": "2021-01-01"}]
     p = root / "iapd" / d / "reps.jsonl.gz"
     p.parent.mkdir(parents=True)
     p.write_bytes(gzip.compress("\n".join(json.dumps(r) for r in rep).encode()))
@@ -102,7 +118,11 @@ def make_data_root(root: Path) -> Path:
          + [[c, "X", "bob@dinsmore.com", "other", "", "", "9", "2026-01-01", "u"] for c in ("200", "300")]
          + [["200", "BETA ADVISORS", e, "other", "", "", "21", "2026-01-01", "u"]
             for e in ("amy@betaadv.com", "gone@betaadv.com", "sam@consult.com")]
-         + [["300", "X", "sam@consult.com", "other", "", "", "9", "2026-01-01", "u"]])
+         + [["300", "X", "sam@consult.com", "other", "", "", "9", "2026-01-01", "u"]]
+         + ([["100", "ACME WEALTH", "bob.smith@acmewealth.com", "person", "4", "BOB SMITH", "12", "2026-03-01",
+              "https://x/?BRCHR_VRSN_ID=12"],
+             ["200", "BETA ADVISORS", "carl@betaadv.com", "person", "5", "CARL DUAL", "21", "2026-01-01", "u21"]]
+            if enrich else []))
     ac = root / "raw" / "adv_current" / d / "100.txt.gz"
     ac.parent.mkdir(parents=True)
     ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"

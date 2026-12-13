@@ -1,0 +1,95 @@
+"""riagraph.enrich: free guess from the installed release (the script harness is tests/test_enrich.py)."""
+import duckdb
+import pytest
+
+from conftest import make_data_root
+from riagraph import emails, enrich, release
+
+
+def _db(tmp_path, ship=True, optout=()):
+    root = make_data_root(tmp_path / "data", enrich=True)
+    opt = tmp_path / "optout.txt"
+    opt.write_text("".join(emails.optout_hash(x) + "\n" for x in optout))
+    release.build(root, tmp_path / "rel", ship_emails=ship, optout=opt, log=lambda *a: None)
+    return duckdb.connect(str(tmp_path / "rel" / "riagraph.duckdb"), read_only=True)
+
+
+def _by_crd(out):
+    return {r["crd"]: r for r in out["rows"]}
+
+
+def test_brochure_guess_and_dual_registration(tmp_path):
+    out = enrich.free_guess(_db(tmp_path), ["1", "2", "3", "4", "5", "6"], optout=set())
+    r = _by_crd(out)
+    assert set(enrich.COLUMNS) <= set(r["1"])
+    assert (r["1"]["method"], r["1"]["email"], r["1"]["guessed_email"]) == ("brochure", "jane.doe@acmewealth.com", "")
+    assert r["1"]["source_url"].endswith("BRCHR_VRSN_ID=12")
+    assert (r["4"]["first"], r["4"]["last"], r["4"]["method"]) == ("Bob", "Smith", "brochure")
+    john = r["2"]
+    assert (john["method"], john["email"], john["guessed_email"]) == ("guessed", "", "john.roe@acmewealth.com")
+    assert (john["pattern"], john["evidence"], john["confidence"], john["domain"]) == (
+        "first.last", 2, "medium", "acmewealth.com")
+    carl = r["5"]  # open at ACME (has a website) and BETA: BETA wins because his brochure email is there
+    assert (carl["firm_crd"], carl["other_firm_crds"], carl["email"]) == ("200", "100", "carl@betaadv.com")
+    assert r["6"]["method"] == "guessed" and r["6"]["guessed_email"] == "dee@betaadv.com"
+    assert r["6"]["confidence"] == "low"
+    assert out["summary"]["by_method"] == {"brochure": 3, "guessed": 3, "none": 0}
+
+
+def test_hosted_mode_never_guesses(tmp_path):
+    out = enrich.free_guess(_db(tmp_path), ["1", "2", "6"], guesses=False, optout=set())
+    r = _by_crd(out)
+    assert r["1"]["email"] == "jane.doe@acmewealth.com"
+    for crd in ("2", "6"):
+        assert (r[crd]["method"], r[crd]["guessed_email"], r[crd]["pattern"]) == ("none", "", "")
+    assert r["2"]["domain"] == "acmewealth.com" and r["2"]["first"] == "John"
+    assert "guess" not in str(out["rows"]).replace("guessed_email", "")
+
+
+def test_optouts_hide_addresses_and_domains_without_a_hint(tmp_path):
+    con = _db(tmp_path, optout=())
+    out = enrich.free_guess(con, ["1", "2", "3", "5", "6"],
+                            optout={emails.optout_hash("@betaadv.com"), emails.optout_hash("jane.doe@acmewealth.com")})
+    r = _by_crd(out)
+    assert "betaadv" not in str(out) and "jane.doe" not in str(out)
+    assert (r["1"]["method"], r["1"]["guessed_email"]) == ("none", "")  # the guess would be the opted-out address
+    assert (r["3"]["method"], r["3"]["domain"]) == ("none", "")
+    assert r["5"]["firm_crd"] == "100"  # his BETA email is gone, so the firm with a website is used
+    assert all(set(x) == set(r["2"]) for x in out["rows"])
+
+
+def test_missing_brochure_emails_table(tmp_path):
+    out = enrich.free_guess(_db(tmp_path, ship=False), ["1", "2"], optout=set())
+    assert {r["method"] for r in out["rows"]} == {"none"}
+    assert any("brochure_emails" in n for n in out["notes"])
+
+
+def test_select_reps(tmp_path):
+    con = _db(tmp_path)
+    crds, notes = enrich.select_reps(con, crds=["2", " 1", "2", "999"])
+    assert crds == ["2", "1"] and any("999" in n or "1 CRD" in n for n in notes)
+    crds, _ = enrich.select_reps(con, sql="select crd from people where crd in ('3', '4') order by crd")
+    assert crds == ["3", "4"]
+    crds, notes = enrich.select_reps(con, crds=["1", "2", "3"], cap=2)
+    assert crds == ["1", "2"] and any("first 2" in n for n in notes)
+    with pytest.raises(ValueError, match="crd"):
+        enrich.select_reps(con, sql="select name from people")
+    with pytest.raises(ValueError):
+        enrich.select_reps(con)
+
+
+def test_pick_firm():
+    spells = [("100", "2024-01-01"), ("200", "2018-01-01"), ("300", "2025-01-01")]
+    assert enrich.pick_firm(spells, evidence={"200"}, websites={"100": "a.com"}) == "200"
+    assert enrich.pick_firm(spells, evidence=set(), websites={"100": "a.com"}) == "100"
+    assert enrich.pick_firm(spells, evidence=set(), websites={}) == "300"
+    assert enrich.pick_firm([], set(), {}) is None
+
+
+def test_learn_format_needs_majority():
+    rows = [("jane.doe@a.com", "Jane Doe"), ("bob.smith@a.com", "Bob Smith"), ("al@a.com", "Al Gore")]
+    lp = enrich.learn_format(rows)
+    assert (lp["pattern"], lp["email_domain"], lp["evidence"], lp["seen"]) == ("first.last", "a.com", 2, 3)
+    assert enrich.learn_format([("jane.doe@a.com", "Jane Doe"), ("bsmith@a.com", "Bob Smith"),
+                                ("al@a.com", "Al Gore")]) is None
+    assert enrich.learn_format([("info@a.com", "Jane Doe")]) is None

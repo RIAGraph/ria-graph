@@ -1,0 +1,153 @@
+"""Contact emails for chosen reps, from the installed release first, then (local installs only) the user's own
+Hunter or Apollo key.
+
+Per rep, from the release alone:
+  brochure  the rep's own address, printed in a Form ADV Part 2A brochure of a firm they work at now
+  guessed   rendered from their firm's email format, learned from that firm's brochure addresses (local only: the
+            hosted server passes guesses=False and never returns one); kept in `guessed_email`, never in `email`
+  none      no evidence; the row still carries first, last, firm and domain so a provider or Clay can try
+
+Every output address, whatever its source, is dropped if it or its @domain is on the opt-out list.
+Nothing here leaves the user's machine and enrichment output never enters a release.
+"""
+from collections import Counter
+
+from riagraph import emails, names
+from riagraph.emails import _host
+
+COLUMNS = ["crd", "first", "last", "firm_crd", "firm_name", "domain", "other_firm_crds", "email", "guessed_email",
+           "method", "pattern", "evidence", "confidence", "source_url"]
+CAP = 2000
+
+
+def select_reps(con, crds=None, sql=None, cap=CAP):
+    """Rep CRDs to enrich, from a list or a read-only SELECT with a `crd` column. Returns (crds, notes)."""
+    notes = []
+    if sql:
+        cur = con.execute(sql)
+        cols = [d[0].lower() for d in cur.description or []]
+        if "crd" not in cols:
+            raise ValueError("the query must return a column named crd (the rep's CRD)")
+        i = cols.index("crd")
+        crds = [r[i] for r in cur.fetchall()]
+    if crds is None:
+        raise ValueError("give rep CRDs or a SELECT that returns a crd column")
+    seen = []
+    for c in crds:
+        c = str(c).strip()
+        if c and c.lower() != "none" and c not in seen:
+            seen.append(c)
+    known = {r[0] for r in con.execute("select crd from people where list_contains(?, crd)", [seen]).fetchall()}
+    missing = [c for c in seen if c not in known]
+    if missing:
+        notes.append(f"{len(missing)} CRD(s) not found among registered reps: {', '.join(missing[:10])}"
+                     + (" ..." if len(missing) > 10 else ""))
+    out = [c for c in seen if c in known]
+    if len(out) > cap:
+        notes.append(f"{len(out)} reps asked for; enriched the first {cap} (the cap per run)")
+        out = out[:cap]
+    return out, notes
+
+
+def pick_firm(spells, evidence, websites):
+    """One firm per rep: where their own brochure email is, else one with a website, else the latest start.
+    spells: [(firm_crd, start)] open now."""
+    if not spells:
+        return None
+    for test in (lambda f: f in evidence, lambda f: bool(websites.get(f))):
+        hit = [s for s in spells if test(s[0])]
+        if hit:
+            return max(hit, key=lambda s: s[1] or "")[0]
+    return max(spells, key=lambda s: s[1] or "")[0]
+
+
+def learn_format(rows):
+    """rows: (email, person name) from one firm. The majority local-part format, if it explains >= MIN_SHARE."""
+    counts, domains, seen = Counter(), Counter(), 0
+    for email, name in rows:
+        toks = names.name_tokens(name)
+        if not toks or "@" not in (email or ""):
+            continue
+        local, _, dom = email.lower().partition("@")
+        pattern = names.detect_pattern(local, *toks)
+        if pattern:
+            seen += 1
+            counts[pattern] += 1
+            domains[dom] += 1
+    if not seen:
+        return None
+    pattern, n = counts.most_common(1)[0]
+    if n / seen < names.MIN_SHARE:
+        return None
+    return {"pattern": pattern, "email_domain": domains.most_common(1)[0][0], "evidence": n, "seen": seen}
+
+
+def _has(con, table):
+    return con.execute("select count(*) from information_schema.tables where table_name = ?", [table]).fetchone()[0]
+
+
+def free_guess(con, crds, guesses=True, optout=None):
+    """Rows (COLUMNS) for each rep CRD, from the release alone. guesses=False: no guessed emails (hosted)."""
+    optout = emails.read_optout(emails.OPTOUT) if optout is None else optout
+    ok = lambda e: bool(e) and not emails.is_opted_out(e, optout)  # noqa: E731
+    notes = []
+    people = dict(con.execute("select crd, name from people where list_contains(?, crd)", [crds]).fetchall())
+    spells = {}
+    for crd, firm, firm_name, start in con.execute(
+            'select crd, firm_crd, firm_name, start from employment where "end" is null and list_contains(?, crd)',
+            [crds]).fetchall():
+        spells.setdefault(crd, []).append((firm, start, firm_name))
+    firm_ids = sorted({s[0] for v in spells.values() for s in v})
+    firms = {c: (n, w) for c, n, w in con.execute(
+        "select crd, name, website from firms where list_contains(?, crd)", [firm_ids]).fetchall()}
+    websites = {c: _host(w) if w else "" for c, (_, w) in firms.items()}
+
+    own, by_firm = {}, {}
+    if _has(con, "brochure_emails"):
+        for firm, email, rep, date, url in con.execute(
+                "select crd, lower(email), rep_crd, brochure_date, source_url from brochure_emails "
+                "where kind = 'person' and rep_crd is not null and list_contains(?, rep_crd) "
+                "order by brochure_date desc", [crds]).fetchall():
+            if ok(email):
+                own.setdefault(rep, []).append((firm, email, url))
+        examples = con.execute(
+            "select b.crd, lower(b.email), coalesce(p.name, b.rep_name) from brochure_emails b "
+            "left join people p on p.crd = b.rep_crd where b.kind = 'person' and list_contains(?, b.crd)",
+            [firm_ids]).fetchall()
+        for firm, email, name in examples:
+            if ok(email):
+                by_firm.setdefault(firm, []).append((email, name))
+    else:
+        notes.append("this release has no brochure_emails table (it is optional), so no emails were found or "
+                     "guessed from it; every rep is method none")
+    formats = {f: learn_format(v) for f, v in by_firm.items()} if guesses else {}
+
+    rows = []
+    for crd in crds:
+        mine = spells.get(crd, [])
+        here = {f for f, _, _ in own.get(crd, [])} & {s[0] for s in mine}
+        firm = pick_firm([(f, st) for f, st, _ in mine], here, websites)
+        first, last = names.display_name(people.get(crd))
+        fname = (firms.get(firm) or (None, None))[0] or next((n for f, _, n in mine if f == firm), "") or ""
+        row = dict.fromkeys(COLUMNS, "")
+        row.update(crd=crd, first=first, last=last, firm_crd=firm or "", firm_name=fname,
+                   domain=websites.get(firm, ""), other_firm_crds=" ".join(sorted(s[0] for s in mine if s[0] != firm)),
+                   method="none")
+        hit = next(((e, u) for f, e, u in own.get(crd, []) if f == firm), None)
+        lp = formats.get(firm)
+        toks = names.name_tokens(people.get(crd))
+        if hit:
+            row.update(email=hit[0], method="brochure", source_url=hit[1] or "")
+        elif lp and toks:
+            guess = f"{names.render(lp['pattern'], *toks)}@{lp['email_domain']}"
+            if ok(guess):
+                row.update(guessed_email=guess, method="guessed", pattern=lp["pattern"], evidence=lp["evidence"],
+                           confidence=names.confidence(lp))
+                row["domain"] = row["domain"] or lp["email_domain"]
+        rows.append(row)
+    return {"rows": rows, "notes": notes, "summary": summarize(rows)}
+
+
+def summarize(rows):
+    by = Counter(r["method"] for r in rows)
+    return {"reps": len(rows), "by_method": {m: by.get(m, 0) for m in ("brochure", "guessed", "none")}}
