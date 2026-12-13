@@ -144,6 +144,9 @@ in the release, email/phone gated.
   filings, read by HTTP range request from 27 zips, ~1 h first run; 523 MB gz XML). Gotchas: the index omits some
   zips (05B), so fetch probes next letters; a third of the zips use Deflate64 (`inflate64` dependency); irs.gov
   cuts BMF downloads short, so each file is checked. Form D / 13F name links (feeds step 1) not done.
-- [ ] 3b Nonprofits linked to 13F filers and Form D (issuers, related persons); flag foundation 13F filers in family_offices
+- [x] 3b Nonprofits linked to 13F filers and Form D (2026-12-13): by name + state only (address matches were noisy:
+  law firms, banks, founders' firms). 73 nonprofits file 13F (`cik_13f`), 26 tied to 46 Form D offerings
+  (`nonprofit_formd`: 9 issuer, 37 related_entity). Family offices hold no foundation 13F filers (the name rules
+  exclude them; test added), so nothing to flag.
 - [ ] 4 Small plans (5500-SF)
 - [ ] 5 Insurance producers (FL + TX)

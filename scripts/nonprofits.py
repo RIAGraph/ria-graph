@@ -8,6 +8,8 @@ Sources (all public, no key):
   - IRS Exempt Organizations Business Master File (irs.gov/pub/irs-soi/eo1-4.csv): the universe, NTEE code,
     foundation code, assets. irs.gov drops connections mid-file, so each file is checked for completeness.
   - Form ADV (events/snapshot/firms.json.gz): investment managers named as contractors -> RIA crd.
+  - Form 13F (raw/13f/*form13f.zip) and Form D (formd/<date>/{offerings,people}.csv.gz), optional: nonprofits that
+    file 13F, and Form D offerings the nonprofit issued or is named on, matched by name and state.
   ProPublica's Nonprofit Explorer API is not used (non-commercial licence).
 
   .venv/bin/python scripts/nonprofits.py fetch [--data data] [--prefilter 20000000] [--workers 6]
@@ -22,7 +24,11 @@ Outputs (money in $ millions):
                             investment_managers, investment_fees_m, object_id
   nonprofit_officers.csv    ein, name, title, hours, compensation, is_trustee, is_officer, is_key_employee,
                             is_former, is_entity, tax_period (no addresses: 990-PF officer addresses are often homes)
+                            cik_13f, f13_match, f13_period, f13_value_m (the nonprofit's own 13F, if it files one),
+                            formd_vehicles
   nonprofit_contractors.csv ein, name, services, compensation, city, state, is_investment, crd, crd_match, tax_period
+  nonprofit_formd.csv       ein, cik, issuer, link (issuer | related_entity), roles, offerings, first_filed,
+                            last_filed, is_fund, fund_type, amount_sold_m
   summary.json
 kind: private_foundation (990-PF, fair market value of assets >= floor) | endowment (990 with a Schedule D endowment
 fund and total assets >= floor) | other (990, public + other securities >= floor).
@@ -261,6 +267,109 @@ def match_ria(idx, name, city, state):
         if len(anywhere) == 1:
             return anywhere[0], "name"
     return "", ""
+
+
+# ---------- links to 13F filers and Form D ----------
+
+def words_key(name):
+    """name_key with its words sorted: 'KELLOGG W K FOUNDATION TRUST' == 'W K KELLOGG FOUNDATION TRUST'."""
+    return " ".join(sorted(name_key(name).split()))
+
+
+def link_13f(orgs, f13):
+    """{ein: {cik_13f, f13_match, f13_period, f13_value_m}} for nonprofits that file 13F themselves.
+
+    Precision over recall: the same name in the same state (name_state), the same words in another order in the
+    same state (words_state), or the same name in another state when it is the only filer and the only nonprofit by
+    that name and has 2+ words (name). Several filers -> the newest 13F period.
+    """
+    by_name, by_words = collections.defaultdict(list), collections.defaultdict(list)
+    for cik, x in f13.items():
+        by_name[name_key(x["name"])].append(cik)
+        by_words[words_key(x["name"])].append(cik)
+    org_names = collections.Counter(name_key(o["name"]) for o in orgs)
+    out = {}
+    for o in orgs:
+        k, st = name_key(o["name"]), (o.get("state") or "").upper()
+        if not k:
+            continue
+        ciks, how = [c for c in by_name.get(k, []) if f13[c]["state"].upper() == st], "name_state"
+        if not ciks:
+            ciks, how = [c for c in by_words.get(words_key(o["name"]), []) if f13[c]["state"].upper() == st], \
+                "words_state"
+        if not ciks and len(by_name.get(k, [])) == 1 and org_names[k] == 1 and len(k.split()) >= 2:
+            ciks, how = by_name[k], "name"
+        if ciks:
+            cik = max(ciks, key=lambda c: f13[c]["period"])
+            x = f13[cik]
+            out[o["ein"]] = {"cik_13f": cik, "f13_match": how, "f13_period": x["period"], "f13_value_m": x["value_m"]}
+    return out
+
+
+FORMD_COLS = ["ein", "cik", "issuer", "link", "roles", "offerings", "first_filed", "last_filed", "is_fund",
+              "fund_type", "amount_sold_m"]
+
+
+def link_formd(orgs, offerings, people):
+    """Form D issuers tied to a nonprofit by name: the nonprofit is the issuer (link=issuer) or is named as a
+    related company on the filing (link=related_entity, roles = its roles). Same name and same state; an issuer
+    name needs 2+ words.
+    Address matches are not used: foundations share addresses with law firms, banks and their founders' firms."""
+    by_key = collections.defaultdict(list)
+    for o in orgs:
+        if k := name_key(o["name"]):
+            by_key[(k, (o.get("state") or "").upper())].append(o["ein"])
+    by_cik = collections.defaultdict(list)
+    for r in offerings:
+        by_cik[r["cik"]].append(r)
+    links = {}
+    for cik, rows in by_cik.items():
+        k = name_key(rows[0]["issuer"])
+        if len(k.split()) >= 2:  # one-word issuers ('PATH', 'UCAN') are mostly namesakes
+            for ein in by_key.get((k, (rows[0].get("state") or "").upper()), []):
+                links[(ein, cik)] = ("issuer", "")
+    for p in people:
+        if p.get("is_entity") != "1" or p["cik"] not in by_cik:
+            continue
+        for ein in by_key.get((name_key(p["name"]), (p.get("state") or "").upper()), []):
+            links.setdefault((ein, p["cik"]), ("related_entity", p.get("roles", "")))
+    out = []
+    for (ein, cik), (link, roles) in links.items():
+        rows = sorted(by_cik[cik], key=lambda r: r["last_filed"])
+        sold = [float(r["amount_sold"]) for r in rows if r.get("amount_sold")]
+        out.append({"ein": ein, "cik": cik, "issuer": rows[-1]["issuer"], "link": link, "roles": roles,
+                    "offerings": len(rows), "first_filed": min(r["first_filed"] for r in rows),
+                    "last_filed": rows[-1]["last_filed"], "is_fund": rows[-1].get("is_fund", ""),
+                    "fund_type": rows[-1].get("fund_type", ""),
+                    "amount_sold_m": round(sum(sold) / 1e6, 2) if sold else ""})
+    return sorted(out, key=lambda r: (r["ein"], r["cik"]))
+
+
+def load_13f(data):
+    """{cik: {name, state, period, value_m}} from the newest 13F-HR of every filer; {} without 13F data."""
+    raw = Path(data) / "raw" / "13f"
+    if not any(raw.glob("*form13f.zip")):
+        return {}
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import family_offices
+    return family_offices.latest_13f(raw)
+
+
+def load_formd(data):
+    """(offerings, people) from the newest data/formd/<date>/; empty without Form D data."""
+    dirs = sorted((Path(data) / "formd").glob("20*/offerings.csv.gz"))
+    if not dirs:
+        return [], []
+    d = dirs[-1].parent
+    rows = []
+    for name in ("offerings.csv.gz", "people.csv.gz"):
+        path = d / name
+        if not path.exists():
+            rows.append([])
+            continue
+        with gzip.open(path, "rt", newline="", encoding="utf-8", errors="replace") as fh:
+            rows.append(list(csv.DictReader(fh)))
+    return rows[0], rows[1]
 
 
 # ---------- selection ----------
@@ -543,7 +652,8 @@ def _newest_dir(base):
 ORG_COLS = ["ein", "name", "kind", "ntee", "foundation_code", "city", "state", "phone", "website",
             "principal_officer", "return_type", "tax_period", "total_assets_m", "book_assets_m",
             "investments_public_m", "investments_other_m", "endowment_eoy_m", "endowment_boy_m", "grants_paid_m",
-            "officers", "investment_managers", "investment_fees_m", "object_id"]
+            "officers", "investment_managers", "investment_fees_m", "cik_13f", "f13_match", "f13_period",
+            "f13_value_m", "formd_vehicles", "object_id"]
 OFFICER_COLS = ["ein", "name", "title", "hours", "compensation", "is_trustee", "is_officer", "is_key_employee",
                 "is_former", "is_entity", "tax_period"]
 CONTRACTOR_COLS = ["ein", "name", "services", "compensation", "city", "state", "is_investment", "crd", "crd_match",
@@ -595,11 +705,19 @@ def build(data, out, floor=FLOOR):
             contractors.append({"ein": ein, **{k2: c[k2] for k2 in CONTRACTOR_COLS[1:7]}, "crd": crd,
                                 "crd_match": how, "tax_period": o["tax_period"]})
 
+    f13 = link_13f(orgs, load_13f(data))
+    formd = link_formd(orgs, *load_formd(data))
+    vehicles = collections.Counter(r["ein"] for r in formd)
+    for r in orgs:
+        r.update(f13.get(r["ein"], {}))
+        r["formd_vehicles"] = vehicles.get(r["ein"], 0)
+
     out.mkdir(parents=True, exist_ok=True)
     for name, cols, rows in (("nonprofits.csv", ORG_COLS, orgs), ("nonprofit_officers.csv", OFFICER_COLS, officers),
-                             ("nonprofit_contractors.csv", CONTRACTOR_COLS, contractors)):
+                             ("nonprofit_contractors.csv", CONTRACTOR_COLS, contractors),
+                             ("nonprofit_formd.csv", FORMD_COLS, formd)):
         with open(out / name, "w", newline="") as fh:
-            w = csv.DictWriter(fh, cols)
+            w = csv.DictWriter(fh, cols, restval="")
             w.writeheader()
             w.writerows({k: ("" if v is None else v) for k, v in r.items()} for r in rows)
     inv = [c for c in contractors if c["is_investment"]]
@@ -608,6 +726,9 @@ def build(data, out, floor=FLOOR):
                "matched_ria": sum(1 for c in inv if c["crd"]),
                "with_investment_manager": sum(1 for r in orgs if r["investment_managers"]),
                "total_assets_b": round(sum(float(r["total_assets_m"] or 0) for r in orgs) / 1000, 1),
+               "with_13f": len(f13), "f13_by_match": dict(collections.Counter(v["f13_match"] for v in f13.values())),
+               "with_formd": len(vehicles), "formd_links": len(formd),
+               "formd_by_link": dict(collections.Counter(r["link"] for r in formd)),
                "floor": floor, "selected": len(selected), "missing_xml": missing, "unparsed": bad}
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     return summary

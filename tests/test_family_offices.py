@@ -186,3 +186,9 @@ def test_build(tmp_path):
     assert sum(p["fo_id"] == "cik:100" and p["source"] == "formd" for p in people) == 1  # SID BASS = Sid R Bass
     assert not any(p["name"] in ("Bass GP LLC", "Someone Else", "FAP HOLDINGS LLC", "OLD, OWNER") for p in people)
     assert s["offices"] == 6 and s["by_kind"] == {"sfo": 4, "mfo": 2}
+
+
+def test_foundations_are_not_family_offices():
+    # a foundation's 13F (Kaiser Family Foundation, Gates Foundation Trust) belongs in nonprofits, not here
+    for name in ("George Kaiser Family Foundation", "GATES FOUNDATION TRUST", "Smith Family Charitable Trust"):
+        assert not fo.family_name(name) and not fo.person_name(name)

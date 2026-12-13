@@ -171,12 +171,22 @@ TABLES = [
           "investments_other_m = other securities and funds, endowment_eoy_m / endowment_boy_m = Schedule D "
           "endowment at year end / start, grants_paid_m (990-PF). investment_managers = contractors paid for "
           "investment services (see nonprofit_contractors), investment_fees_m = what they were paid. ntee and "
-          "foundation_code come from the IRS Business Master File. tax_period = YYYY-MM the return covers.",
+          "foundation_code come from the IRS Business Master File. tax_period = YYYY-MM the return covers. "
+          "cik_13f = the nonprofit's own Form 13F filer CIK (f13_period, f13_value_m = its newest 13F; f13_match: "
+          "name_state | words_state | name). formd_vehicles = Form D offerings linked in nonprofit_formd.",
           "nonprofits/nonprofits.csv",
           ["ein", "name", "kind", "ntee", "foundation_code", "city", "state", "phone", "website", "principal_officer",
            "return_type", "tax_period", "total_assets_m", "book_assets_m", "investments_public_m",
            "investments_other_m", "endowment_eoy_m", "endowment_boy_m", "grants_paid_m", "officers",
-           "investment_managers", "investment_fees_m", "object_id"]),
+           "investment_managers", "investment_fees_m", "cik_13f", "f13_match", "f13_period", "f13_value_m",
+           "formd_vehicles", "object_id"]),
+    Table("nonprofit_formd", "Form D offerings tied to a nonprofit by name and state: link = issuer (the nonprofit "
+          "filed the Form D itself) or related_entity (it is named on the filing as director, executive officer or "
+          "promoter: its funds, housing and venture vehicles; roles says which). cik joins formd_offerings and "
+          "formd_people. offerings, first_filed, last_filed, amount_sold_m ($M) summarize that issuer's Form D "
+          "filings.", "nonprofits/nonprofit_formd.csv",
+          ["ein", "cik", "issuer", "link", "roles", "offerings", "first_filed", "last_filed", "is_fund", "fund_type",
+           "amount_sold_m"]),
     Table("nonprofit_officers", "Officers, trustees, directors and key employees listed on each nonprofit's latest "
           "990 (Part VII) or 990-PF (Part VIII), with average weekly hours and total compensation ($: reportable "
           "pay from the organization and related organizations plus other compensation; on the 990-PF, pay plus "

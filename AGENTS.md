@@ -18,6 +18,8 @@
   trust company is also a registered adviser. State trust companies file no Call Report, so their figures are blank.
 - `nonprofits.ein` joins `nonprofit_officers` and `nonprofit_contractors`. To find who manages a foundation's or
   endowment's money, filter `nonprofit_contractors` on `is_investment = '1'`; `crd` links to `firms`.
+  `nonprofits.cik_13f` is the nonprofit's own 13F filer CIK; `nonprofit_formd` lists Form D offerings it issued or
+  is named on (`cik` joins `formd_offerings`).
 
 ## Working on this repo
 - Layout:

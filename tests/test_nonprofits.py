@@ -370,3 +370,92 @@ def test_build_floor_drops_small(tmp_path):
     np_.build(data, out, floor=50_000_000)
     assert {r["ein"] for r in _rows(out / "nonprofits.csv")} == {"123456789", "951643389"}
     assert {r["ein"] for r in _rows(out / "nonprofit_officers.csv")} == {"123456789", "951643389"}
+
+
+# ---------- links to 13F filers and Form D ----------
+
+def _org(ein, name, state):
+    return {"ein": ein, "name": name, "state": state}
+
+
+def test_link_13f():
+    f13 = {"10": {"name": "LILLY ENDOWMENT INC", "state": "IN", "period": "2026-06-30", "value_m": 108400.9},
+           "11": {"name": "KELLOGG W K FOUNDATION TRUST", "state": "MI", "period": "2026-06-30", "value_m": 5.0},
+           "12": {"name": "S&G Foundation", "state": "WY", "period": "2026-06-30", "value_m": 2145.2},
+           "13": {"name": "Ford Foundation", "state": "NY", "period": "2022-09-30", "value_m": 0.0},
+           "14": {"name": "FORD FOUNDATION", "state": "NY", "period": "2026-06-30", "value_m": 7.0},
+           "15": {"name": "PATH", "state": "CA", "period": "2026-06-30", "value_m": 1.0},
+           "16": {"name": "Roberts Foundation", "state": "TX", "period": "2026-06-30", "value_m": 1.0},
+           "17": {"name": "Roberts Foundation", "state": "OH", "period": "2026-06-30", "value_m": 1.0}}
+    orgs = [_org("1", "Lilly Endowment Inc.", "IN"),             # exact name, same state
+            _org("2", "W K KELLOGG FOUNDATION TRUST", "MI"),     # same words, other order, same state
+            _org("3", "S AND G FOUNDATION INC", "NY"),           # other state, but the only filer by that name
+            _org("4", "THE FORD FOUNDATION", "NY"),              # two filers: newest period wins
+            _org("5", "PATH", "WA"),                             # one-word name in another state: no
+            _org("6", "The Roberts Foundation", "CA"),           # two filers elsewhere: ambiguous
+            _org("7", "W K KELLOGG FOUNDATION TRUST", "OH")]     # reordered words need the same state
+    links = np_.link_13f(orgs, f13)
+    assert links["1"] == {"cik_13f": "10", "f13_match": "name_state", "f13_period": "2026-06-30",
+                          "f13_value_m": 108400.9}
+    assert links["2"]["cik_13f"] == "11" and links["2"]["f13_match"] == "words_state"
+    assert links["3"]["cik_13f"] == "12" and links["3"]["f13_match"] == "name"
+    assert links["4"]["cik_13f"] == "14"
+    assert set(links) == {"1", "2", "3", "4"}
+
+
+def test_link_formd():
+    orgs = [_org("1", "President and Fellows of Harvard College", "MA"),
+            _org("2", "CINNAIRE CORPORATION", "MI"),
+            _org("3", "SERVICE MANAGEMENT GROUP INC", "MN"),
+            _org("4", "UCAN", "CT")]
+    offerings = [
+        {"cik": "900", "issuer": "PRESIDENT & FELLOWS OF HARVARD COLLEGE", "state": "MA", "first_filed": "2020-01-02",
+         "last_filed": "2021-03-04", "is_fund": "0", "fund_type": "", "amount_sold": "1000000.0"},
+        {"cik": "900", "issuer": "PRESIDENT & FELLOWS OF HARVARD COLLEGE", "state": "MA", "first_filed": "2023-01-02",
+         "last_filed": "2023-01-02", "is_fund": "0", "fund_type": "", "amount_sold": "500000.0"},
+        {"cik": "901", "issuer": "Great Lakes Capital Fund 30", "state": "MI", "first_filed": "2024-05-01",
+         "last_filed": "2025-05-01", "is_fund": "1", "fund_type": "Other Investment Fund", "amount_sold": ""},
+        {"cik": "902", "issuer": "Service Management Group Inc", "state": "MS", "first_filed": "2019-01-01",
+         "last_filed": "2019-01-01", "is_fund": "0", "fund_type": "", "amount_sold": "1"},
+        {"cik": "903", "issuer": "UCAN Co", "state": "CT", "first_filed": "2019-01-01",
+         "last_filed": "2019-01-01", "is_fund": "0", "fund_type": "", "amount_sold": "1"}]
+    people = [{"cik": "901", "name": "Cinnaire Corporation", "is_entity": "1", "roles": "Director;Executive Officer",
+               "state": "MI"},
+              {"cik": "901", "name": "Cinnaire Corporation", "is_entity": "0", "roles": "Promoter", "state": "MI"},
+              {"cik": "902", "name": "Cinnaire Corporation", "is_entity": "1", "roles": "Promoter", "state": "OH"}]
+    rows = sorted(np_.link_formd(orgs, offerings, people), key=lambda r: r["ein"])
+    assert rows == [
+        {"ein": "1", "cik": "900", "issuer": "PRESIDENT & FELLOWS OF HARVARD COLLEGE", "link": "issuer", "roles": "",
+         "offerings": 2, "first_filed": "2020-01-02", "last_filed": "2023-01-02", "is_fund": "0", "fund_type": "",
+         "amount_sold_m": 1.5},
+        {"ein": "2", "cik": "901", "issuer": "Great Lakes Capital Fund 30", "link": "related_entity",
+         "roles": "Director;Executive Officer", "offerings": 1, "first_filed": "2024-05-01",
+         "last_filed": "2025-05-01", "is_fund": "1", "fund_type": "Other Investment Fund", "amount_sold_m": ""}]
+
+
+def test_build_links(tmp_path, monkeypatch):
+    data = make_tree(tmp_path)
+    _write_gz_csv(data / "formd" / "2026-12-10" / "offerings.csv.gz",
+                  ["cik", "issuer", "state", "first_filed", "last_filed", "is_fund", "fund_type", "amount_sold"],
+                  [["901", "Smith Family Foundation Investors LP", "CO", "2024-01-01", "2024-01-01", "1",
+                    "Private Equity Fund", "2000000"]])
+    _write_gz_csv(data / "formd" / "2026-12-10" / "people.csv.gz", ["cik", "name", "is_entity", "roles", "state"],
+                  [["901", "SMITH FAMILY FOUNDATION", "1", "Promoter", "CO"]])
+    monkeypatch.setattr(np_, "load_13f", lambda d: {
+        "55": {"name": "MOCA FOUNDATION", "state": "CA", "period": "2026-06-30", "value_m": 30.5}})
+    out = tmp_path / "out"
+    summary = np_.build(data, out, floor=25_000_000)
+    orgs = {r["ein"]: r for r in _rows(out / "nonprofits.csv")}
+    assert orgs["987654321"]["cik_13f"] == "55" and orgs["987654321"]["f13_value_m"] == "30.5"
+    assert orgs["123456789"]["cik_13f"] == "" and orgs["123456789"]["formd_vehicles"] == "1"
+    fd = _rows(out / "nonprofit_formd.csv")
+    assert [(r["ein"], r["cik"], r["link"]) for r in fd] == [("123456789", "901", "related_entity")]
+    assert summary["with_13f"] == 1 and summary["with_formd"] == 1 and summary["formd_links"] == 1
+
+
+def test_build_without_13f_or_formd(tmp_path):
+    data = make_tree(tmp_path)
+    out = tmp_path / "out"
+    summary = np_.build(data, out, floor=25_000_000)
+    assert summary["with_13f"] == 0 and summary["formd_links"] == 0
+    assert _rows(out / "nonprofit_formd.csv") == []

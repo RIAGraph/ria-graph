@@ -294,9 +294,15 @@ def test_nonprofit_tables(data_root, tmp_path):
           "tax_period"],
          [["012345678", "ACME CAPITAL LLC", "Investment Advice", "69666", "LAGUNA NIGUEL", "CA", "1", "100",
            "name_state", "2025-12"]])
+    _csv(d / "nonprofit_formd.csv",
+         ["ein", "cik", "issuer", "link", "roles", "offerings", "first_filed", "last_filed", "is_fund", "fund_type",
+          "amount_sold_m"],
+         [["012345678", "0001234", "ACME HOUSING FUND LP", "related_entity", "Promoter", "2", "2024-01-02",
+           "2025-01-02", "1", "Other Investment Fund", "3.5"]])
     out = tmp_path / "rel_np"
     release.build(data_root, out)
     db = out / "riagraph.duckdb"
     assert q(db, "select ein, kind, total_assets_m from nonprofits") == [("012345678", "private_foundation", 107.81)]
     assert q(db, "select name, compensation from nonprofit_officers") == [("JANE SMITH", 45000)]
     assert q(db, "select name, crd from nonprofit_contractors") == [("ACME CAPITAL LLC", "100")]
+    assert q(db, "select ein, cik, link from nonprofit_formd") == [("012345678", "0001234", "related_entity")]
