@@ -107,6 +107,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `aum_model.py` | AUM nowcast between filings, organic growth (net of market), peer growth percentile, ratios (AUM per advisor, clients per advisor, average account, HNW share) | SEC RIA files, FRED, Ken French data library |
 | `thirteenf.py` | Per RIA per quarter: 13F value, positions, ETF/stock/option mix, top ETF families, new/closed positions | SEC Form 13F data sets |
 | `form_d.py` | Private offerings since 2008: issuers, broker-dealers and reps paid to sell them, executives, links to RIAs | SEC Form D data sets |
+| `family_offices.py` | US family offices seen in filings (registered multi-family offices, people and family-named 13F filers, exempt reporting advisers), their Form D vehicles, owners, 13F signers | Form ADV, Form 13F, Form D (run after those) |
 | `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them | DOL Form 5500 |
 | `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
 | `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
@@ -128,6 +129,7 @@ mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
 .venv/bin/python scripts/aum_model.py fetch && .venv/bin/python scripts/aum_model.py build --out data/aum/$(date +%F)
 .venv/bin/python scripts/thirteenf.py fetch && .venv/bin/python scripts/thirteenf.py build --out data/13f/$(date +%F)
 .venv/bin/python scripts/form_d.py fetch && .venv/bin/python scripts/form_d.py build
+.venv/bin/python scripts/family_offices.py build --out data/family_offices/$(date +%F)
 .venv/bin/python scripts/form5500.py fetch && .venv/bin/python scripts/form5500.py build
 ```
 

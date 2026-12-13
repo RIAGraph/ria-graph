@@ -234,3 +234,20 @@ def test_wheel_ships_optout_list(tmp_path):
     assert r.returncode == 0, r.stderr[-500:]
     names = zipfile.ZipFile(next(tmp_path.glob("*.whl"))).namelist()
     assert "riagraph/data/email_optout.txt" in names
+
+
+def test_family_offices_tables(data_root, tmp_path):
+    from conftest import _csv
+    d = data_root / "family_offices" / "2026-01-15"
+    _csv(d / "family_offices.csv",
+         ["fo_id", "name", "kind", "confidence", "evidence", "crd", "cik", "city", "state", "aum_m", "f13_value_m",
+          "f13_period", "formd_vehicles"],
+         [["cik:0100", "BASS SID R", "sfo", "high", "13f_person", "", "0100", "FORT WORTH", "TX", "", "900.0",
+           "2025-12-31", "1"]])
+    _csv(d / "family_office_people.csv", ["fo_id", "name", "role", "source", "phone"],
+         [["cik:0100", "Jane Roe", "CFO", "13f_signer", "8175550100"]])
+    out = tmp_path / "rel_fo"
+    release.build(data_root, out)
+    db = out / "riagraph.duckdb"
+    assert q(db, "select fo_id, cik, kind from family_offices") == [("cik:0100", "0100", "sfo")]
+    assert q(db, "select name, phone from family_office_people") == [("Jane Roe", "8175550100")]

@@ -130,6 +130,20 @@ TABLES = [
            "rep_in_iapd", "rep_firms_now", "bd_crd", "bd_name", "city", "state", "states"]),
     Table("formd_issuer_ria", "Form D issuers (funds) matched to the RIA that runs them.", "formd/issuer_ria.csv",
           ["cik", "issuer", "ria_crd", "match_how", "matched_name"]),
+    Table("family_offices", "US family offices seen in public filings (most single-family offices file nothing, so "
+          "this is not complete). kind: mfo (registered multi-family office) | sfo (single-family: a person or "
+          "family-named 13F filer, or an exempt reporting adviser named a family office). confidence: high (named "
+          "family office / multi-family, or a person filing 13F) | medium (other family names, or the profile rule: "
+          "90%+ high-net-worth clients, at most 50 clients, $25M+ per client). evidence: adv_name | adv_profile | "
+          "13f_person | 13f_name | formd_link (Form D vehicles at the office's 13F address; formd_vehicles = how "
+          "many). fo_id = crd:<crd> or cik:<cik>. aum_m from Form ADV, f13_value_m = latest 13F total ($M).",
+          "family_offices/family_offices.csv",
+          ["fo_id", "name", "kind", "confidence", "evidence", "crd", "cik", "city", "state", "aum_m", "f13_value_m",
+           "f13_period", "formd_vehicles"]),
+    Table("family_office_people", "People named for each family office: adv_owner (Form ADV Schedule A owners and "
+          "officers), 13f_signer (who signed the latest 13F; phone is the number on that filing), formd (executives "
+          "and directors on its Form D vehicles).", "family_offices/family_office_people.csv",
+          ["fo_id", "name", "role", "source", "phone"]),
     Table("formd_people", "Executives, directors and promoters named on Form D filings (city/state only).",
           "formd/people.csv.gz",
           ["cik", "name", "is_entity", "roles", "clarification", "city", "state", "first_seen", "last_seen",

@@ -111,10 +111,14 @@ adjuster; drop adjuster-only.
 **Owner decisions before shipping:**
 1. **Florida terms.** Read the DFS download page terms and Fla. Stat. 626 for any redistribution limit before the
    FL rows go into a public release. If restricted, keep FL private (paid tier / own use) and ship TX only.
-2. **Florida emails and phones.** These are individuals' (often personal) emails. Proposal: never in the free
-   release; paid tier only, after the data-broker lawyer check already planned for the paid tier.
+2. **Florida contacts (decided 2026-12-13):** DFS sets no reuse limits ("for use in mailings, databases, etc.").
+   Free release: work-domain emails (528,643 of 976,084 producers), business phone and business address, under the
+   `brochure_emails` rules (`--ship-emails` gate, opt-outs). Free-mail (personal) emails (447,374) and mailing
+   addresses: paid tier only. Gate stays off until the lawyer confirms regulator-filed emails (one line added to
+   the data-broker question).
 
-**Tests first:** NPN merge across states, line normalization, IAPD link, column allowlist (no email/phone).
+**Tests first:** NPN merge across states, line normalization, IAPD link, free-mail emails and mailing address never
+in the release, email/phone gated.
 
 ## Not doing
 
@@ -123,7 +127,10 @@ adjuster; drop adjuster-only.
 
 ## Status
 
-- [ ] 1 Family offices
+- [x] 1 Family offices: done 2026-12-13. 234 offices (188 multi-family, 46 single-family; 128 high confidence),
+  666 people. Public filings show far fewer than the 1,500–2,500 estimated: single-family offices that file 13F
+  mostly file under entity names that can't be told from hedge funds. `thirteenf.py` was not changed: the script
+  reads 13F cover, signature and summary pages itself.
 - [ ] 2 Banks and trust companies
 - [ ] 3 Endowments and foundations
 - [ ] 4 Small plans (5500-SF)
