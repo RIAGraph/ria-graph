@@ -211,3 +211,88 @@ def test_a_migration_pair_counts_in_every_year():
     sw = [dict(s) for s in sw]
     f5.flag_migrations(sw, {("recordkeeper", 2021, "GREAT WEST"): 50, ("recordkeeper", 2022, "GREAT WEST"): 60})
     assert all(s["kind"] == "recordkeeper_migrated" for s in sw)
+
+
+# ---------- Form 5500-SF and Schedule A ----------
+
+SF_ROW = {"ACK_ID": "sf1", "SF_PLAN_YEAR_BEGIN_DATE": "2024-01-01", "DATE_RECEIVED": "2025-01-03",
+          "SF_SPONS_EIN": "470871940", "SF_PLAN_NUM": "001",
+          "SF_PLAN_NAME": "NORTH TEXAS COMPRESSION, INC. 401(K) PROFIT SHARING AND TRUST",
+          "SF_SPONSOR_NAME": "NORTH TEXAS COMPRESSION, INC.", "SF_SPONS_US_CITY": "BRIDGEPORT",
+          "SF_SPONS_US_STATE": "TX", "SF_SPONS_US_ZIP": "76426", "SF_SPONS_PHONE_NUM": "9406835025",
+          "SF_BUSINESS_CODE": "211120", "SF_TOT_PARTCP_BOY_CNT": "15", "SF_TYPE_PENSION_BNFT_CODE": "2E2J2K2F2G3D3H",
+          "SF_NET_ASSETS_EOY_AMT": "352707", "SF_BROKER_FEES_PAID_AMT": "1200", "SF_ADMIN_SRVC_PROVIDERS_AMT": "1195",
+          "SF_PREPARER_FIRM_NAME": "ACME PENSION SERVICES", "SF_FDCRY_TRUSTE_CUST_NAME": "CHARLES SCHWAB TRUST CO"}
+
+
+def test_sf_filing_maps_to_the_5500_columns():
+    f = f5.sf_filing(SF_ROW)
+    assert f["ACK_ID"] == "sf1" and f["FORM"] == "5500-SF"
+    assert f["FORM_PLAN_YEAR_BEGIN_DATE"] == "2024-01-01" and f["SPONS_DFE_EIN"] == "470871940"
+    assert f["SPONS_DFE_PN"] == "001" and f["SPONSOR_DFE_NAME"] == "NORTH TEXAS COMPRESSION, INC."
+    assert f["SPONS_DFE_MAIL_US_STATE"] == "TX" and f["TOT_PARTCP_BOY_CNT"] == "15"
+    assert f["TYPE_PENSION_BNFT_CODE"] == "2E2J2K2F2G3D3H" and f["SCH_C_ATTACHED_IND"] == ""
+    assert f["NET_ASSETS_EOY_AMT"] == "352707" and f["BROKER_FEES_PAID_AMT"] == "1200"
+    assert f["ADMIN_FEES_AMT"] == "1195"
+    assert f5.is_401k(f["TYPE_PENSION_BNFT_CODE"])
+
+
+def test_sf_welfare_only_filings_are_skipped():
+    assert f5.sf_filing({**SF_ROW, "SF_TYPE_PENSION_BNFT_CODE": "", "SF_TYPE_WELFARE_BNFT_CODE": "4A"}) is None
+
+
+def test_full_5500_filing_reads_missing_columns_as_blank():
+    r = {c: "x" for c in f5.FILING_COLS if c != "SCH_C_ATTACHED_IND"}
+    f = f5.full_filing(r)
+    assert f["FORM"] == "5500" and f["SCH_C_ATTACHED_IND"] == "" and f["ACK_ID"] == "x"
+
+
+def test_amounts_over_100m_are_typos():
+    assert f5.amount("22267") == 22267.0 and f5.amount("") is None
+    assert f5.amount("563333333333333") is None and f5.amount("100000000") == 100000000.0
+
+
+def test_dedupe_prefers_latest_across_forms():
+    full = f5.full_filing({**{c: "" for c in f5.FILING_COLS}, "ACK_ID": "a", "SPONS_DFE_EIN": "1",
+                           "SPONS_DFE_PN": "001", "FORM_PLAN_YEAR_BEGIN_DATE": "2024-01-01",
+                           "DATE_RECEIVED": "2025-07-01"})
+    sf = f5.sf_filing({**SF_ROW, "ACK_ID": "b", "SF_SPONS_EIN": "1", "DATE_RECEIVED": "2025-09-01"})
+    assert [r["ACK_ID"] for r in f5.dedupe_filings([full, sf])] == ["b"]
+
+
+SCH_A = [{"ACK_ID": "a1", "FORM_ID": "4", "INS_CARRIER_NAME": "BLUE CROSS AND BLUE SHIELD OF NORTH CAROLINA",
+          "INS_CARRIER_NAIC_CODE": "54631", "INS_PRSN_COVERED_EOY_CNT": "873", "WLFR_BNFT_HEALTH_IND": "1",
+          "PENSION_EOY_GEN_ACCT_AMT": ""},
+         {"ACK_ID": "a1", "FORM_ID": "5", "INS_CARRIER_NAME": "PRINCIPAL LIFE INSURANCE CO",
+          "INS_CARRIER_NAIC_CODE": "61271", "INS_PRSN_COVERED_EOY_CNT": "40", "WLFR_BNFT_HEALTH_IND": "0",
+          "PENSION_EOY_GEN_ACCT_AMT": "125000"}]
+SCH_A_P1 = [{"ACK_ID": "a1", "FORM_ID": "4", "ROW_ORDER": "1", "INS_BROKER_NAME": "SEUBERT & ASSOCIATES",
+             "INS_BROKER_US_CITY": "PITTSBURGH", "INS_BROKER_US_STATE": "PA", "INS_BROKER_US_ZIP": "15212",
+             "INS_BROKER_COMM_PD_AMT": "22267", "INS_BROKER_FEES_PD_AMT": "", "INS_BROKER_CODE": "3"},
+            {"ACK_ID": "a1", "FORM_ID": "5", "ROW_ORDER": "1", "INS_BROKER_NAME": "ACME WEALTH ADVISORS LLC",
+             "INS_BROKER_US_CITY": "DALLAS", "INS_BROKER_US_STATE": "TX", "INS_BROKER_US_ZIP": "75201",
+             "INS_BROKER_COMM_PD_AMT": "1000", "INS_BROKER_FEES_PD_AMT": "250", "INS_BROKER_CODE": "7"},
+            {"ACK_ID": "a1", "FORM_ID": "4", "ROW_ORDER": "2", "INS_BROKER_NAME": "TYPO AGENCY",
+             "INS_BROKER_US_CITY": "", "INS_BROKER_US_STATE": "", "INS_BROKER_US_ZIP": "",
+             "INS_BROKER_COMM_PD_AMT": "563333333333333", "INS_BROKER_FEES_PD_AMT": "", "INS_BROKER_CODE": "3"},
+            {"ACK_ID": "zz", "FORM_ID": "1", "ROW_ORDER": "1", "INS_BROKER_NAME": "NOT OUR FILING",
+             "INS_BROKER_US_CITY": "", "INS_BROKER_US_STATE": "", "INS_BROKER_US_ZIP": "",
+             "INS_BROKER_COMM_PD_AMT": "5", "INS_BROKER_FEES_PD_AMT": "", "INS_BROKER_CODE": "3"}]
+
+
+def test_schedule_a_brokers():
+    by_ack = {"a1": {"ACK_ID": "a1", "SPONS_DFE_EIN": "251255405", "SPONS_DFE_PN": "526",
+                     "FORM_PLAN_YEAR_BEGIN_DATE": "2016-01-01", "SPONSOR_DFE_NAME": "ACME HEALTH PLAN",
+                     "SPONS_DFE_MAIL_US_STATE": "NC"}}
+    index = f5.FirmIndex([("777", "Acme Wealth Advisors, LLC", "TX"), ("888", "Seubert & Associates", "PA")])
+    rows = f5.schedule_a_brokers(SCH_A, SCH_A_P1, by_ack, index)
+    assert [(r["broker"], r["benefit"], r["broker_type"], r["crd"]) for r in rows] == [
+        ("SEUBERT & ASSOCIATES", "welfare", "insurance agent or broker", ""),     # insurance agents aren't matched
+        ("ACME WEALTH ADVISORS LLC", "pension", "investment adviser", "777"),
+        ("TYPO AGENCY", "welfare", "insurance agent or broker", "")]
+    a = rows[0]
+    assert a["year"] == 2016 and a["sponsor_ein"] == "251255405" and a["sponsor_name"] == "ACME HEALTH PLAN"
+    assert a["carrier"] == "BLUE CROSS AND BLUE SHIELD OF NORTH CAROLINA" and a["covered"] == 873
+    assert a["commissions"] == 22267.0 and a["fees"] is None and a["broker_state"] == "PA"
+    assert rows[2]["commissions"] is None
+    assert f5.broker_comp_by_ack(rows) == {"a1": 23517.0}

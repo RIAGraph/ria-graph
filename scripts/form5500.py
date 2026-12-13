@@ -8,7 +8,14 @@ list, is only filed by large plans (100+ participants) and only lists providers 
   .venv/bin/python scripts/form5500.py fetch --years 2016-2025
   .venv/bin/python scripts/form5500.py build [--out data/form5500/<date>]
 
+Form 5500-SF (small plans) adds plan rows with form = 5500-SF: assets, broker fees (line 10e) and admin fees, but no
+Schedule C, so no advisor or recordkeeper. Welfare-only SF filings are skipped. Fees over $100M are typos: blanked.
+
+  Both commands take --data <folder> (default: this repo's data/), e.g. build --data ../fin-leads/data
+
 build writes:
+  ins_brokers.csv.gz  Schedule A insurance brokers per plan year and contract: carrier, broker, commissions, fees
+                      (broker crd only for agent/broker and investment adviser codes)
   providers.csv.gz  one row per plan year and service provider: role, codes, compensation, matched RIA CRD
   plans.csv.gz      one row per plan year: sponsor, participants, assets, 401(k) flag, advisors, recordkeepers
   switches.csv      advisor added / dropped / replaced and recordkeeper replaced between consecutive plan years;
@@ -38,7 +45,8 @@ OUT_ROOT = ROOT / "data" / "form5500"
 SEC_DIR = ROOT / "data" / "raw" / "sec_ria_history"
 NAMES_CACHE = SEC_DIR / "firm_names_all.json.gz"
 BASE_URL = "https://askebsa.dol.gov/FOIA%20Files/{year}/Latest/{name}_{year}_Latest.zip"
-FILES = ("F_5500", "F_SCH_C_PART1_ITEM2", "F_SCH_C_PART1_ITEM2_CODES", "F_SCH_C_PART1_ITEM1", "F_SCH_H")
+FILES = ("F_5500", "F_SCH_C_PART1_ITEM2", "F_SCH_C_PART1_ITEM2_CODES", "F_SCH_C_PART1_ITEM1", "F_SCH_H", "F_5500_SF",
+         "F_SCH_A", "F_SCH_A_PART1")
 
 # Schedule C element (b) service codes, 2023 instructions.
 ADVISOR_CODES = {"26", "27"}  # investment advisory (participants), (plan)
@@ -384,13 +392,101 @@ FILING_COLS = ("ACK_ID", "FORM_PLAN_YEAR_BEGIN_DATE", "DATE_RECEIVED", "SPONS_DF
                "SPONSOR_DFE_NAME", "SPONS_DFE_MAIL_US_CITY", "SPONS_DFE_MAIL_US_STATE", "SPONS_DFE_MAIL_US_ZIP",
                "SPONS_DFE_PHONE_NUM", "BUSINESS_CODE", "TOT_PARTCP_BOY_CNT", "TYPE_PENSION_BNFT_CODE",
                "SCH_C_ATTACHED_IND")
+SF_COLS = {"ACK_ID": "ACK_ID", "FORM_PLAN_YEAR_BEGIN_DATE": "SF_PLAN_YEAR_BEGIN_DATE", "DATE_RECEIVED": "DATE_RECEIVED",
+           "SPONS_DFE_EIN": "SF_SPONS_EIN", "SPONS_DFE_PN": "SF_PLAN_NUM", "PLAN_NAME": "SF_PLAN_NAME",
+           "SPONSOR_DFE_NAME": "SF_SPONSOR_NAME", "SPONS_DFE_MAIL_US_CITY": "SF_SPONS_US_CITY",
+           "SPONS_DFE_MAIL_US_STATE": "SF_SPONS_US_STATE", "SPONS_DFE_MAIL_US_ZIP": "SF_SPONS_US_ZIP",
+           "SPONS_DFE_PHONE_NUM": "SF_SPONS_PHONE_NUM", "BUSINESS_CODE": "SF_BUSINESS_CODE",
+           "TOT_PARTCP_BOY_CNT": "SF_TOT_PARTCP_BOY_CNT", "TYPE_PENSION_BNFT_CODE": "SF_TYPE_PENSION_BNFT_CODE",
+           "NET_ASSETS_EOY_AMT": "SF_NET_ASSETS_EOY_AMT", "BROKER_FEES_PAID_AMT": "SF_BROKER_FEES_PAID_AMT",
+           "ADMIN_FEES_AMT": "SF_ADMIN_SRVC_PROVIDERS_AMT"}
+# The bulk files leave preparer, trustee and custodian names blank (DOL redacts them), so they aren't read.
+FEE_CAP = 100_000_000  # one broker's or one small plan's fees above $100M are typos ($563 trillion in 2024)
+
+
+def amount(s):
+    """A fee or commission in $, or None when blank or past FEE_CAP."""
+    s = (s or "").strip()
+    if not s:
+        return None
+    v = _num(s)
+    return v if v <= FEE_CAP else None
+
+
+def full_filing(r):
+    """A Form 5500 row -> the filing columns we keep (columns a year's file lacks read as blank)."""
+    return {**{c: (r.get(c) or "") for c in FILING_COLS}, "FORM": "5500"}
+
+
+def sf_filing(r):
+    """A Form 5500-SF row (small plans, under 100 participants) -> the same columns as full_filing, plus the SF's
+    own assets, broker fees (line 10e) and administrative fees. None for welfare-only plans."""
+    if not (r.get("SF_TYPE_PENSION_BNFT_CODE") or "").strip():
+        return None
+    out = {c: (r.get(src) or "") for c, src in SF_COLS.items()}
+    out.update(SCH_C_ATTACHED_IND="", FORM="5500-SF")
+    return out
+
+
+# Schedule A line 2(e) organization codes.
+BROKER_TYPES = {"1": "bank", "2": "trust company", "3": "insurance agent or broker", "4": "agent or broker",
+                "5": "third party administrator", "6": "investment company", "7": "investment adviser",
+                "8": "labor union", "9": "foreign entity", "0": "other"}
+BROKER_RIA_CODES = {"4", "7"}  # only these are matched to RIA CRDs; insurance agencies share too many names
+BROKER_COLS = ["year", "ack_id", "sponsor_ein", "plan_num", "sponsor_name", "sponsor_state", "benefit", "carrier",
+               "carrier_naic", "covered", "broker", "broker_type", "broker_city", "broker_state", "broker_zip",
+               "commissions", "fees", "crd"]
+
+
+def schedule_a_brokers(sch_a, part1, by_ack, index=None):
+    """Schedule A (insurance contracts) brokers paid commissions or fees, one row per filing, contract and broker.
+    benefit = pension (an annuity or other pension contract) or welfare (health, life, disability ...)."""
+    contracts = {}
+    for c in sch_a:
+        if c["ACK_ID"] in by_ack:
+            welfare = any((v or "") == "1" for k, v in c.items() if k.startswith("WLFR_BNFT_") and k.endswith("_IND"))
+            contracts[(c["ACK_ID"], c["FORM_ID"])] = (c, "welfare" if welfare else "pension")
+    out = []
+    for b in part1:
+        f = by_ack.get(b["ACK_ID"])
+        name = (b.get("INS_BROKER_NAME") or "").strip()
+        if f is None or not name:
+            continue
+        c, benefit = contracts.get((b["ACK_ID"], b["FORM_ID"]), ({}, ""))
+        code, state = (b.get("INS_BROKER_CODE") or "").strip(), (b.get("INS_BROKER_US_STATE") or "").strip()
+        crd = index.match(name, state)[0] if index and code in BROKER_RIA_CODES else None
+        out.append({"year": int(f["FORM_PLAN_YEAR_BEGIN_DATE"][:4]), "ack_id": b["ACK_ID"],
+                    "sponsor_ein": f["SPONS_DFE_EIN"], "plan_num": f["SPONS_DFE_PN"],
+                    "sponsor_name": f.get("SPONSOR_DFE_NAME", ""), "sponsor_state": f.get("SPONS_DFE_MAIL_US_STATE", ""),
+                    "benefit": benefit, "carrier": (c.get("INS_CARRIER_NAME") or "").strip(),
+                    "carrier_naic": (c.get("INS_CARRIER_NAIC_CODE") or "").strip(),
+                    "covered": int(_num(c.get("INS_PRSN_COVERED_EOY_CNT"))) if c else "",
+                    "broker": name, "broker_type": BROKER_TYPES.get(code, ""),
+                    "broker_city": (b.get("INS_BROKER_US_CITY") or "").strip(), "broker_state": state,
+                    "broker_zip": (b.get("INS_BROKER_US_ZIP") or "").strip(),
+                    "commissions": amount(b.get("INS_BROKER_COMM_PD_AMT")),
+                    "fees": amount(b.get("INS_BROKER_FEES_PD_AMT")),
+                    "crd": crd or ""})
+    return out
+
+
+def broker_comp_by_ack(brokers):
+    out = collections.defaultdict(float)
+    for b in brokers:
+        out[b["ack_id"]] += (b["commissions"] or 0.0) + (b["fees"] or 0.0)
+    return dict(out)
 
 
 def build(out_dir, first_year=2016):
     out_dir.mkdir(parents=True, exist_ok=True)
     # 1. Filings: one per plan and plan year, latest received wins.
-    filings = [{c: r[c] for c in FILING_COLS} for p in year_files("F_5500") for r in zip_rows(p)
-               if r["FORM_PLAN_YEAR_BEGIN_DATE"][:4].isdigit() and int(r["FORM_PLAN_YEAR_BEGIN_DATE"][:4]) >= first_year]
+    def recent(f):
+        y = f["FORM_PLAN_YEAR_BEGIN_DATE"][:4]
+        return y.isdigit() and int(y) >= first_year
+    filings = [f for p in year_files("F_5500") for r in zip_rows(p) if recent(f := full_filing(r))]
+    n_full = len(filings)
+    filings += [f for p in year_files("F_5500_SF") for r in zip_rows(p) if (f := sf_filing(r)) and recent(f)]
+    print(f"filings read: {n_full:,} Form 5500, {len(filings) - n_full:,} Form 5500-SF")
     filings = dedupe_filings(filings)
     by_ack = {r["ACK_ID"]: r for r in filings}
     print(f"filings: {len(filings):,} plan years")
@@ -441,6 +537,14 @@ def build(out_dir, first_year=2016):
     print(f"providers: {len(providers):,}")
     write_csv(out_dir / "providers.csv.gz", providers, list(providers[0]))
 
+    # 2b. Schedule A insurance brokers (full 5500 only; the SF reports a total, line 10e).
+    sch_a = [r for p in year_files("F_SCH_A") for r in zip_rows(p) if r["ACK_ID"] in by_ack]
+    brokers = schedule_a_brokers(sch_a, (r for p in year_files("F_SCH_A_PART1") for r in zip_rows(p)), by_ack, index)
+    del sch_a
+    write_csv(out_dir / "ins_brokers.csv.gz", brokers, BROKER_COLS)
+    broker_comp = broker_comp_by_ack(brokers)
+    print(f"insurance broker rows: {len(brokers):,}")
+
     # 3. Plan-year rows and the per-plan sets used for switches.
     per_ack = collections.defaultdict(list)
     for p in providers:
@@ -457,13 +561,16 @@ def build(out_dir, first_year=2016):
             "city": f["SPONS_DFE_MAIL_US_CITY"], "state": f["SPONS_DFE_MAIL_US_STATE"],
             "zip": f["SPONS_DFE_MAIL_US_ZIP"], "phone": f["SPONS_DFE_PHONE_NUM"],
             "business_code": f["BUSINESS_CODE"], "participants": int(_num(f["TOT_PARTCP_BOY_CNT"])),
-            "assets": assets.get(ack, ""), "is_401k": int(is_401k(f["TYPE_PENSION_BNFT_CODE"])),
+            "assets": assets.get(ack, "") if f["FORM"] == "5500" else _num(f["NET_ASSETS_EOY_AMT"]),
+            "is_401k": int(is_401k(f["TYPE_PENSION_BNFT_CODE"])),
             "pension_codes": f["TYPE_PENSION_BNFT_CODE"], "sch_c": f["SCH_C_ATTACHED_IND"],
             "advisors": " | ".join(p["name"] for p in advs),
             "advisor_crds": ";".join(sorted({p["crd"] for p in advs if p["crd"]})),
             "advisor_comp": sum(p["direct_comp"] + p["indirect_comp"] for p in advs),
             "managed_account": " | ".join(p["name"] for p in provs if p["managed_account"]),
-            "recordkeepers": " | ".join(p["name"] for p in rks)}
+            "recordkeepers": " | ".join(p["name"] for p in rks), "form": f["FORM"],
+            "broker_comp": (amount(f["BROKER_FEES_PAID_AMT"]) if f["FORM"] == "5500-SF" else broker_comp.get(ack, 0.0)),
+            "admin_fees": amount(f["ADMIN_FEES_AMT"]) if f["FORM"] == "5500-SF" else ""}
         plan_rows.append(row)
         if provs:
             plans[(f["SPONS_DFE_EIN"], f["SPONS_DFE_PN"])][year] = {
@@ -496,6 +603,9 @@ def build(out_dir, first_year=2016):
     advisor_rows = [p for p in providers if p["role"] == "advisor" and not p["managed_account"]]
     summary = {
         "built": dt.date.today().isoformat(), "plan_years": len(plan_rows),
+        "plan_years_by_form": dict(collections.Counter(r["form"] for r in plan_rows)),
+        "ins_broker_rows": len(brokers), "ins_broker_rows_by_benefit": dict(collections.Counter(b["benefit"] for b in brokers)),
+        "ins_broker_rows_with_crd": sum(1 for b in brokers if b["crd"]),
         "plan_years_by_year": dict(sorted(collections.Counter(r["year"] for r in plan_rows).items())),
         "providers": len(providers), "advisor_rows": len(advisor_rows),
         "advisor_rows_matched": sum(1 for p in advisor_rows if p["crd"]),
@@ -523,6 +633,14 @@ def _names(ids, names):
     return " | ".join(names.get(i, i) for i in filter(None, ids.split(";")))
 
 
+def use_data(data):
+    global RAW, SEC_DIR, NAMES_CACHE
+    import iapd
+    RAW, SEC_DIR = Path(data) / "raw" / "form5500", Path(data) / "raw" / "sec_ria_history"
+    NAMES_CACHE = SEC_DIR / "firm_names_all.json.gz"
+    iapd.FIRM_HIST_CACHE = SEC_DIR / "firm_history.json.gz"
+
+
 def parse_years(s):
     a, _, b = s.partition("-")
     return list(range(int(a), int(b or a) + 1))
@@ -537,7 +655,11 @@ def main(argv=None):
     b.add_argument("--out", type=Path, default=OUT_ROOT / dt.date.today().isoformat())
     b.add_argument("--first-year", type=int, default=2016)
     b.add_argument("--refresh-names", action="store_true", help="rebuild the SEC/IAPD firm name cache")
+    for x in (f, b):
+        x.add_argument("--data", type=Path, help="data folder (default: this repo's data/)")
     a = ap.parse_args(argv)
+    if a.data:
+        use_data(a.data)
     if a.cmd == "fetch":
         fetch(parse_years(a.years))
     else:

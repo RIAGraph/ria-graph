@@ -20,6 +20,8 @@
   endowment's money, filter `nonprofit_contractors` on `is_investment = '1'`; `crd` links to `firms`.
   `nonprofits.cik_13f` is the nonprofit's own 13F filer CIK; `nonprofit_formd` lists Form D offerings it issued or
   is named on (`cik` joins `formd_offerings`).
+- `f5500_plans.form` is 5500 or 5500-SF. Small plans (5500-SF) never name an advisor or recordkeeper (no Schedule C);
+  `broker_comp > 0` means an insurance broker is paid. Broker names are in `f5500_ins_brokers` (full 5500 only).
 
 ## Working on this repo
 - Layout:

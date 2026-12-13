@@ -26,7 +26,7 @@ from riagraph import emails
 from riagraph.websites import adv_websites, pick_website
 
 ID_RE = re.compile(r"(^|_)(crd|cik|zip|ein|cusip|phone|accession|ack_id|plan_num|sec_number|fund_id|team_id|"
-                   r"offering_id|code|rssd|cert)($|_)")
+                   r"offering_id|code|rssd|cert|naic)($|_)")
 
 
 @dataclass
@@ -206,11 +206,27 @@ TABLES = [
           "formd/people.csv.gz",
           ["cik", "name", "is_entity", "roles", "clarification", "city", "state", "first_seen", "last_seen",
            "filings"]),
-    Table("f5500_plans", "DOL Form 5500 retirement plans by year: sponsor, participants, assets ($), 401(k) flag, "
-          "advisors (with RIA CRDs) and recordkeepers.", "form5500/plans.csv.gz",
-          ["year", "ack_id", "sponsor_ein", "plan_num", "plan_name", "sponsor_name", "city", "state", "zip", "phone",
-           "business_code", "participants", "assets", "is_401k", "pension_codes", "sch_c", "advisors",
-           "advisor_crds", "advisor_comp", "managed_account", "recordkeepers"]),
+    Table("f5500_plans", "DOL Form 5500 plans by year: sponsor, participants, assets ($), 401(k) flag, advisors "
+          "(with RIA CRDs) and recordkeepers. form = 5500 (large plans, 100+ participants, and small plans that "
+          "don't qualify for the short form) or 5500-SF (small retirement plans). Only large plans file Schedule C, "
+          "so advisors, advisor_crds and recordkeepers are blank on every 5500-SF row: no small-plan advisor is "
+          "named anywhere in the filings. broker_comp ($) = insurance broker commissions and fees (5500-SF line 10e; "
+          "on the 5500, the Schedule A total, see f5500_ins_brokers): above 0 means the plan has an insurance "
+          "broker. admin_fees ($, 5500-SF only) = paid to administrative service providers. Fees over $100M are "
+          "filing typos and left blank.", "form5500/plans.csv.gz",
+          ["year", "ack_id", "form", "sponsor_ein", "plan_num", "plan_name", "sponsor_name", "city", "state", "zip",
+           "phone", "business_code", "participants", "assets", "is_401k", "pension_codes", "sch_c", "advisors",
+           "advisor_crds", "advisor_comp", "managed_account", "recordkeepers", "broker_comp", "admin_fees"]),
+    Table("f5500_ins_brokers", "Insurance agents and brokers paid through a plan's insurance contracts (Form 5500 "
+          "Schedule A), per plan year, contract and broker. benefit = welfare (health, dental, life, disability ...) "
+          "or pension (annuity and other pension contracts). carrier = the insurer (carrier_naic its NAIC code), "
+          "covered = people covered at year end. broker_type is the Schedule A organization code (insurance agent "
+          "or broker, agent or broker, third party administrator, investment adviser ...). commissions and fees in "
+          "$ (blank when over $100M: filing typos). crd = the RIA by that name, set only for agent/broker and investment adviser codes.",
+          "form5500/ins_brokers.csv.gz",
+          ["year", "ack_id", "sponsor_ein", "plan_num", "sponsor_name", "sponsor_state", "benefit", "carrier",
+           "carrier_naic", "covered", "broker", "broker_type", "broker_city", "broker_state", "broker_zip",
+           "commissions", "fees", "crd"]),
     Table("f5500_providers", "Form 5500 Schedule C service providers per plan year, with compensation ($) and "
           "matched RIA CRD.", "form5500/providers.csv.gz",
           ["ack_id", "sponsor_ein", "plan_num", "year", "name", "ein", "city", "state", "codes", "role", "relation",

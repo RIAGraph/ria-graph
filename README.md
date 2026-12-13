@@ -110,7 +110,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `family_offices.py` | US family offices seen in filings (registered multi-family offices, people and family-named 13F filers, exempt reporting advisers), their Form D vehicles, owners, 13F signers | Form ADV, Form 13F, Form D (run after those) |
 | `banks.py` | Banks and trust companies with trust powers (incl. state trust companies with no Call Report), parent holding company, website, matching RIA; fiduciary assets and accounts per quarter since 2001 | FFIEC Call Reports (Schedule RC-T), FFIEC NIC, FDIC BankFind |
 | `nonprofits.py` | Private foundations and endowed charities ($25M+): assets, endowment, grants, officers and trustees with pay, the investment managers they pay (matched to RIAs), their own 13F filings and Form D offerings | IRS Form 990 / 990-PF e-file XML (TEOS), IRS Business Master File |
-| `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them | DOL Form 5500 |
+| `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them; small plans (5500-SF) with broker fees, TPA and custodian; insurance brokers and commissions (Schedule A) | DOL Form 5500, 5500-SF, Schedules A, C, H |
 | `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
 | `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
 

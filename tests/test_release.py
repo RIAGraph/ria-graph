@@ -306,3 +306,28 @@ def test_nonprofit_tables(data_root, tmp_path):
     assert q(db, "select name, compensation from nonprofit_officers") == [("JANE SMITH", 45000)]
     assert q(db, "select name, crd from nonprofit_contractors") == [("ACME CAPITAL LLC", "100")]
     assert q(db, "select ein, cik, link from nonprofit_formd") == [("012345678", "0001234", "related_entity")]
+
+
+def test_f5500_sf_rows_and_ins_brokers(data_root, tmp_path):
+    from conftest import _csv
+    d = data_root / "form5500" / "2026-01-15"
+    cols = ["year", "ack_id", "form", "sponsor_ein", "plan_num", "plan_name", "sponsor_name", "city", "state", "zip",
+            "phone", "business_code", "participants", "assets", "is_401k", "pension_codes", "sch_c", "advisors",
+            "advisor_crds", "advisor_comp", "managed_account", "recordkeepers", "broker_comp", "admin_fees"]
+    _csv(d / "plans.csv.gz", cols,
+         [["2024", "a1", "5500", "1", "001", "BIG PLAN", "BIG CO", "X", "TX", "75201", "", "", "500", "9000000", "1",
+           "2J", "1", "ACME", "100", "5000", "", "EMPOWER", "23517.0", ""],
+          ["2024", "sf1", "5500-SF", "2", "001", "SMALL PLAN", "SMALL CO", "Y", "TX", "76426", "", "", "15", "352707",
+           "1", "2J", "", "", "", "0", "", "", "1200.0", "1195.0"]])
+    _csv(d / "ins_brokers.csv.gz",
+         ["year", "ack_id", "sponsor_ein", "plan_num", "sponsor_name", "sponsor_state", "benefit", "carrier",
+          "carrier_naic", "covered", "broker", "broker_type", "broker_city", "broker_state", "broker_zip",
+          "commissions", "fees", "crd"],
+         [["2024", "a1", "1", "001", "BIG CO", "TX", "welfare", "BCBS", "54631", "873", "SEUBERT",
+           "insurance agent or broker", "PITTSBURGH", "PA", "15212", "22267.0", "0.0", ""]])
+    out = tmp_path / "rel_5500"
+    release.build(data_root, out)
+    db = out / "riagraph.duckdb"
+    assert q(db, "select form, broker_comp, admin_fees from f5500_plans order by form") == [
+        ("5500", 23517.0, None), ("5500-SF", 1200.0, 1195.0)]
+    assert q(db, "select broker, carrier_naic, commissions from f5500_ins_brokers") == [("SEUBERT", "54631", 22267.0)]

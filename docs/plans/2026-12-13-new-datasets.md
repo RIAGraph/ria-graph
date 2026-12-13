@@ -148,5 +148,11 @@ in the release, email/phone gated.
   law firms, banks, founders' firms). 73 nonprofits file 13F (`cik_13f`), 26 tied to 46 Form D offerings
   (`nonprofit_formd`: 9 issuer, 37 related_entity). Family offices hold no foundation 13F filers (the name rules
   exclude them; test added), so nothing to flag.
-- [ ] 4 Small plans (5500-SF)
+- [x] 4 Small plans (5500-SF), 2026-12-13: `form5500.py` reads F_5500_SF + Schedule A (fetch takes `--data`).
+  `f5500_plans` 8.9M plan years (6.6M 5500-SF, pension only), `form`, `broker_comp` (SF line 10e / Schedule A
+  total), `admin_fees`; new `f5500_ins_brokers` 4.2M rows (3.9M welfare, 0.37M pension; crd only for broker codes
+  4/7, 17k rows). DOL redacts preparer and trustee names in the bulk files, so they aren't shipped. Fees over $100M
+  are typos (one 2024 row said $563 trillion): blanked. Build peaks at ~40 GB RAM (fine on the Mac, not on the
+  Hetzner box). Release grows 603 MB -> 1.39 GB (gz 345 -> 844 MB); queries stay in ms under 1 GB / 1 thread.
+  Not checked: free disk on the hosted box before the 2027-01-03 release (needs ssh).
 - [ ] 5 Insurance producers (FL + TX)
