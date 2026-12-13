@@ -173,7 +173,7 @@ Only the tables and columns listed in `riagraph/release.py` (`TABLES`) are shipp
 The only emails a release can hold are the ones firms print in their own Form ADV Part 2A brochures (`scripts/brochure_emails.py`, table `brochure_emails`, with the source brochure and its date). That table ships only with `riagraph release build --ship-emails`. Free-mail, regulator and third-party addresses are left out, and so is anyone on the opt-out list. To keep an address (or a whole domain) out of every future release:
 
 ```sh
-.venv/bin/riagraph release optout someone@firm.com     # or @firm.com; stores only a sha256 hash in config/email_optout.txt
+.venv/bin/riagraph release optout someone@firm.com     # or @firm.com; stores only a sha256 hash in riagraph/data/email_optout.txt
 ```
 
 ## Tests

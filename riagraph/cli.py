@@ -66,7 +66,7 @@ def main(argv=None):
     r.add_argument("--against", help="check: manifest file or URL to compare with (default: the published release)")
     r.add_argument("--ship-emails", action="store_true",
                    help="build: include brochure_emails (off until the legal review clears it)")
-    r.add_argument("--optout-file", help="opt-out list (default: config/email_optout.txt in this repo)")
+    r.add_argument("--optout-file", help="opt-out list (default: riagraph/data/email_optout.txt in the package)")
     a = ap.parse_args(argv)
 
     if a.cmd == "mcp":

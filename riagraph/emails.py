@@ -3,12 +3,14 @@
 Dropped: free-mail addresses, government and regulator addresses, third-party addresses (not on the firm's own Form
 ADV websites, and either the domain turns up at 3+ firms or the address itself at 2+: compliance consultants, fund
 administrators) and opt-outs.
-Opt-outs are stored as sha256 hashes of a lowercased email or of "@domain", so the opt-out list publishes nothing.
+Opt-outs are stored as sha256 hashes of a lowercased email or of "@domain", so the opt-out list publishes nothing; the list ships
+inside the package (riagraph/data/email_optout.txt) so every installed copy honors it.
 """
 
 import hashlib
 import re
 from collections import defaultdict
+from pathlib import Path
 from urllib.parse import urlsplit
 
 FREE_MAIL = {
@@ -21,6 +23,7 @@ FREE_MAIL = {
 REGULATORS = {"sec.gov", "finra.org", "nasaa.org", "sipc.org", "msrb.org", "nfa.futures.org", "cftc.gov"}
 GOV_RE = re.compile(r"(\.gov|\.mil|(^|\.)state\.[a-z]{2}\.us)$")
 THIRD_PARTY_FIRMS = 3
+OPTOUT = Path(__file__).resolve().parent / "data" / "email_optout.txt"  # ships in the wheel
 
 
 def optout_hash(email_or_domain):
@@ -31,6 +34,14 @@ def read_optout(path):
     if not path or not path.exists():
         return set()
     return {x.strip() for x in path.read_text().splitlines() if x.strip() and not x.startswith("#")}
+
+
+def is_opted_out(email, hashes):
+    """True when the address, or its whole @domain, is on the opt-out list (a set of hashes)."""
+    email = (email or "").strip().lower()
+    if "@" not in email:
+        return False
+    return optout_hash(email) in hashes or optout_hash("@" + email.split("@", 1)[1]) in hashes
 
 
 def _host(url):
@@ -54,7 +65,7 @@ def shippable(rows, websites, optout):
         domain = email.split("@")[1]
         if domain in FREE_MAIL or domain in REGULATORS or GOV_RE.search(domain):
             continue
-        if optout_hash(email) in optout or optout_hash("@" + domain) in optout:
+        if is_opted_out(email, optout):
             continue
         match = on_site(domain, websites.get(r["crd"]))
         if not match and (len(firms_per_domain[domain]) >= THIRD_PARTY_FIRMS or len(firms_per_email[r["email"]]) > 1):

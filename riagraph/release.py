@@ -4,7 +4,7 @@ Only the tables and columns listed in TABLES ship. Anything else in data/ (crawl
 private lists, raw text) never reaches the release, so this list is the privacy boundary as well as the schema docs.
 The one email table, brochure_emails (emails firms print in their own SEC brochures), is gated: it ships only with
 --ship-emails, and riagraph/emails.py decides which rows may ship (free-mail, regulators, third parties and opt-outs
-in config/email_optout.txt are dropped).
+in riagraph/data/email_optout.txt are dropped).
 
   riagraph release build [--data data] [--out data/release/<date>] [--ship-emails]
   -> riagraph.duckdb, riagraph.duckdb.gz (what gets uploaded), manifest.json
@@ -165,7 +165,7 @@ TABLES = [
           gated=True),
 ]
 BY_NAME = {t.name: t for t in TABLES}
-OPTOUT = Path(__file__).resolve().parents[1] / "config" / "email_optout.txt"
+OPTOUT = emails.OPTOUT
 optout_hash = emails.optout_hash
 
 

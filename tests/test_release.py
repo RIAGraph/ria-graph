@@ -1,5 +1,6 @@
 import gzip
 import json
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -204,3 +205,32 @@ def test_optout_cli(tmp_path, capsys):
     lines = [x for x in opt.read_text().splitlines() if x and not x.startswith("#")]
     assert lines == [release.optout_hash("jane.doe@acmewealth.com"), release.optout_hash("@acmewealth.com")]
     assert "jane" not in opt.read_text().lower()
+
+
+def test_optout_list_lives_in_package():
+    from riagraph import emails
+    assert release.OPTOUT == emails.OPTOUT
+    assert release.OPTOUT.parent.name == "data" and release.OPTOUT.parent.parent.name == "riagraph"
+    assert release.OPTOUT.exists()
+
+
+def test_is_opted_out_matches_address_and_domain():
+    from riagraph import emails
+    hashes = {emails.optout_hash("gone@betaadv.com"), emails.optout_hash("@optdomain.com")}
+    assert emails.is_opted_out("Gone@BetaAdv.com ", hashes)
+    assert emails.is_opted_out("anyone@OptDomain.com", hashes)
+    assert not emails.is_opted_out("amy@betaadv.com", hashes)
+    assert not emails.is_opted_out("", hashes) and not emails.is_opted_out(None, hashes)
+
+
+def test_wheel_ships_optout_list(tmp_path):
+    import shutil
+    import subprocess
+    import zipfile
+    root = Path(__file__).resolve().parents[1]
+    if not shutil.which("uv"):
+        pytest.skip("uv not installed")
+    r = subprocess.run(["uv", "build", "--wheel", "-q", "-o", str(tmp_path), str(root)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr[-500:]
+    names = zipfile.ZipFile(next(tmp_path.glob("*.whl"))).namelist()
+    assert "riagraph/data/email_optout.txt" in names

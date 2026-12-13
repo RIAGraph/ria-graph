@@ -1,4 +1,5 @@
 data/
+!riagraph/data/
 .venv
 __pycache__/
 *.pyc
