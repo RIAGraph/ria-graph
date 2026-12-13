@@ -10,7 +10,7 @@ It answers questions like:
 - Which custodian, private-fund administrator or wrap sponsor does a firm use?
 - How fast is a firm growing once market returns are taken out, compared with its peers?
 - What's in a firm's 13F, and which ETF families does it hold?
-- What is a given advisor's work email? Found on the firm's own site, or guessed and then verified (with the enrichment scripts and your own verifier key; crawled and guessed emails are never in the data release).
+- What is a given advisor's work email? `riagraph enrich` gives the address the firm printed in its SEC brochure, a guess from the firm's email format, or hands the rest to your own Hunter or Apollo key (guesses and lookups never enter the data release).
 
 <p align="center"><img src="docs/demo.png" alt="Claude answering 'Which Colorado RIAs over $1B gained a team of advisors this year?' with one RIAGraph team_moves call: a table of receiving firms, where each team came from, size, month and office" width="760"></p>
 <p align="center"><sub>A real answer, shortened: one <code>team_moves</code> call, about 20 seconds.</sub></p>
@@ -134,26 +134,29 @@ Each script's docstring (`python scripts/<name>.py --help`) lists its outputs an
 
 ## Finding contact emails (bring your own keys)
 
-`enrich.py` finds advisors' work emails from public data:
-
-1. It takes the firm's website from its Form ADV.
-2. It crawls that site (`crawl_emails.py`, which respects robots.txt).
-3. It learns the firm's email format from addresses that match the firm's own registered reps.
-4. Reps with nothing found get the three most common formats tried against an email verifier. The one address the verifier accepts is kept.
+Pick reps (a CSV with a `crd` column, or a query), and `riagraph enrich` writes one row per rep with an email and where it came from:
 
 ```sh
-.venv/bin/python scripts/enrich.py sample --n 500 --adv data/raw/adv_current/<date> --roles data/adv/<date>/roles.csv.gz --out data/enrich/test
-.venv/bin/python scripts/crawl_emails.py --targets data/enrich/test/targets.csv --out data/enrich/test/crawl
-.venv/bin/python scripts/enrich.py build --dir data/enrich/test [--truth emails_you_already_have.csv]
-MILLIONVERIFIER_API_KEY=... .venv/bin/python scripts/enrich.py probe --dir data/enrich/test
+riagraph enrich reps.csv -o reps_emails.csv
+riagraph enrich --sql "select e.crd from employment e join firms f on f.crd = e.firm_crd where e.\"end\" is null and f.state = 'TX' and f.aum_m between 100 and 500" --format apollo
+HUNTER_API_KEY=... riagraph enrich reps.csv --hunter          # or APOLLO_API_KEY=... --apollo
 ```
 
-**Accuracy**, from a 500-firm test against an independent set of known emails:
-- Emails found on firm sites matched 96% of the time.
-- Verified guesses matched 97% of the time, and covered about 45% of reps with nothing on the site.
-- About a fifth of firms use catch-all mail servers, which a verifier can't check.
+| `method` | What it means |
+|---|---|
+| `brochure` | The rep's own address, printed by their firm in its Form ADV Part 2A brochure (`source_url` opens it). In `email`. |
+| `guessed` | Built from the firm's email format, learned from its brochure addresses (`pattern`, `evidence`, `confidence`). **Unverified**, so it sits in `guessed_email`, never in `email`. Local installs only. |
+| `hunter` / `apollo` | Found by your own provider for a rep the release had nothing on (add `--recheck` to also check guesses). Brochure emails are never re-checked, so you don't spend credits on them. |
+| `none` | Nothing found. First, last, firm and domain are there for Apollo, Hunter or Clay. |
 
-Verification uses your own MillionVerifier key. More providers (Apollo, Clay, Hunter and others) are planned the same way: you supply your own key and account. How you contact people is on you: follow CAN-SPAM, state privacy laws and, if you are a regulated firm, your own SEC/FINRA communication rules.
+- **Your key stays with you.** It is read from `HUNTER_API_KEY` / `APOLLO_API_KEY`, goes in a request header straight to the provider, and is never written to a file or log. Hunter's free plan gives 50 lookups a month and charges nothing when it finds nothing. Apollo's free plan needs an account on a work email. A run stops cleanly when credits run out and tells you how many reps it didn't look up.
+- **`--format apollo|hunter|clay|plain`** shapes the CSV for that tool's import. The `apollo` and `hunter` files hold only reps still missing an email (those tools charge per row); add `--all` for everyone.
+- Up to 2,000 reps per run (500 from the MCP tool). Agents call the same thing as the `enrich` tool. The hosted server returns brochure emails only: no guesses, no keys.
+- Anyone on the opt-out list (below) is left out of every output, whatever the source.
+
+How you contact people is on you: follow CAN-SPAM, state privacy laws and, if you are a regulated firm, your own SEC/FINRA communication rules.
+
+`scripts/enrich.py` is the research harness behind the accuracy numbers (crawl firm sites, learn formats, verify guesses with your own MillionVerifier key; it needs the data built yourself). On a 500-firm test against known emails, emails found on firm sites matched 96% of the time, and verified guesses matched 97% and covered about 45% of reps with nothing on the site. About a fifth of firms use catch-all mail servers, which a verifier can't check.
 
 ## Hosted server (maintainers)
 

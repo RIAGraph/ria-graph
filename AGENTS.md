@@ -9,6 +9,8 @@
 - For trends, rankings or comparisons, or whenever the user asks for a chart or graph, use `chart`. It takes SQL with
   x first and the number second; order and LIMIT the rows (15–30 read best). Put its `text_chart` in your reply in a
   code block, and give the HTML `path`.
+- For contact emails of chosen reps, use `enrich` (CRDs or a SELECT with a `crd` column). Say where each email came
+  from (`method`); a `guessed_email` is unverified, so say so. Never present a guess as found.
 - Every answer includes `as_of` (the data date). Report it. The free release is monthly.
 - `aum_m` in `firms` is the last filed figure. `aum_nowcast.nowcast_m` is today's estimate.
 - In `teams` and `events`, `city` and `state` are where the advisor landed, not the firm's headquarters.
@@ -24,4 +26,8 @@
   never add crawl output, enrichment output, or anything that isn't public filing data. The one email table,
   `brochure_emails` (addresses firms print in their own SEC brochures), is gated (`--ship-emails`) and filtered by
   `riagraph/emails.py` (free-mail, regulators, third parties, opt-outs in `riagraph/data/email_optout.txt`).
+- Enrichment (`riagraph/enrich.py`, `riagraph/providers.py`): output never enters a release. Provider keys come only
+  from environment variables on the user's machine, go only in request headers, and never appear in a URL, log,
+  exception or output file (tests check this). The hosted server never guesses, never calls a provider and writes no
+  files. Opt-outs (`emails.is_opted_out`) apply to every email it outputs.
 - The SEC needs a declared User-Agent: read `SEC_UA` from the environment. Never hardcode contact details.
