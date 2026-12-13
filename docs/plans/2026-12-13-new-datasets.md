@@ -144,5 +144,6 @@ in the release, email/phone gated.
   filings, read by HTTP range request from 27 zips, ~1 h first run; 523 MB gz XML). Gotchas: the index omits some
   zips (05B), so fetch probes next letters; a third of the zips use Deflate64 (`inflate64` dependency); irs.gov
   cuts BMF downloads short, so each file is checked. Form D / 13F name links (feeds step 1) not done.
+- [ ] 3b Nonprofits linked to 13F filers and Form D (issuers, related persons); flag foundation 13F filers in family_offices
 - [ ] 4 Small plans (5500-SF)
 - [ ] 5 Insurance producers (FL + TX)
