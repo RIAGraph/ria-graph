@@ -251,3 +251,24 @@ def test_family_offices_tables(data_root, tmp_path):
     db = out / "riagraph.duckdb"
     assert q(db, "select fo_id, cik, kind from family_offices") == [("cik:0100", "0100", "sfo")]
     assert q(db, "select name, phone from family_office_people") == [("Jane Roe", "8175550100")]
+
+
+def test_bank_tables(data_root, tmp_path):
+    from conftest import _csv
+    d = data_root / "banks" / "2026-01-15"
+    _csv(d / "banks_trust.csv",
+         ["rssd", "name", "charter", "regulator", "entity_type", "parent_rssd", "parent", "city", "state", "website",
+          "fdic_cert", "fiduciary_powers", "rct_period", "fiduciary_assets_m", "managed_m", "non_managed_m",
+          "managed_accounts", "non_managed_accounts", "custody_m", "fiduciary_income_m", "crd", "crd_match"],
+         [["0451965", "ACME TRUST CO", "state trust", "state", "NTC", "", "", "AUSTIN", "TX", "acmetrust.com", "",
+           "", "", "", "", "", "", "", "", "", "900", "name_state"]])
+    _csv(d / "bank_trust_quarters.csv.gz",
+         ["rssd", "period", "fiduciary_assets_m", "managed_m", "non_managed_m", "managed_accounts",
+          "non_managed_accounts", "custody_m", "personal_trust_m", "retirement_m", "ira_m", "foundation_endowment_m",
+          "fiduciary_income_m"],
+         [["0451965", "2025-12-31", "75.0", "50.0", "25.0", "10", "3", "", "", "", "", "", "0.4"]])
+    out = tmp_path / "rel_banks"
+    release.build(data_root, out)
+    db = out / "riagraph.duckdb"
+    assert q(db, "select rssd, charter, crd from banks_trust") == [("0451965", "state trust", "900")]
+    assert q(db, "select rssd, fiduciary_assets_m from bank_trust_quarters") == [("0451965", 75.0)]

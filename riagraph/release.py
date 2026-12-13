@@ -26,7 +26,7 @@ from riagraph import emails
 from riagraph.websites import adv_websites, pick_website
 
 ID_RE = re.compile(r"(^|_)(crd|cik|zip|ein|cusip|phone|accession|ack_id|plan_num|sec_number|fund_id|team_id|"
-                   r"offering_id|code)($|_)")
+                   r"offering_id|code|rssd|cert)($|_)")
 
 
 @dataclass
@@ -144,6 +144,26 @@ TABLES = [
           "officers), 13f_signer (who signed the latest 13F; phone is the number on that filing), formd (executives "
           "and directors on its Form D vehicles).", "family_offices/family_office_people.csv",
           ["fo_id", "name", "role", "source", "phone"]),
+    Table("banks_trust", "US banks and trust companies with trust powers (from the latest Call Report, RC-T item 1) "
+          "plus every non-depository trust company in the FFIEC NIC (state trust companies file no Call Report, so "
+          "their figures are blank). charter: national bank | state bank | national trust | state trust | savings. "
+          "regulator: OCC | FDIC | FRS | state. rssd = Federal Reserve ID; parent = direct controlling holding "
+          "company. fiduciary_assets_m = managed + non-managed fiduciary assets ($M) in rct_period, the latest "
+          "quarter with figures (banks under $250M fiduciary assets report them only at Q4). fiduciary_income_m = "
+          "income from fiduciary activities, last full year. crd = the same firm registered as an RIA (name + "
+          "state match; crd_match says how).", "banks/banks_trust.csv",
+          ["rssd", "name", "charter", "regulator", "entity_type", "parent_rssd", "parent", "city", "state", "website",
+           "fdic_cert", "fiduciary_powers", "rct_period", "fiduciary_assets_m", "managed_m", "non_managed_m",
+           "managed_accounts", "non_managed_accounts", "custody_m", "fiduciary_income_m", "crd", "crd_match"]),
+    Table("bank_trust_quarters", "Call Report Schedule RC-T per bank per quarter since 2001 ($M): fiduciary assets "
+          "(managed, non-managed), accounts, custody and safekeeping, personal trust, retirement (defined "
+          "contribution, defined benefit, other), IRA/HSA, foundation and endowment; fiduciary_income_m is "
+          "year-to-date. Smaller trust departments report only at Q4. Figures are as filed: non-managed assets include "
+          "very large custody-like totals (Depository Trust Co. 2013-2015, State Street from 2023), so exclude them "
+          "before summing across banks.", "banks/bank_trust_quarters.csv.gz",
+          ["rssd", "period", "fiduciary_assets_m", "managed_m", "non_managed_m", "managed_accounts",
+           "non_managed_accounts", "custody_m", "personal_trust_m", "retirement_m", "ira_m", "foundation_endowment_m",
+           "fiduciary_income_m"]),
     Table("formd_people", "Executives, directors and promoters named on Form D filings (city/state only).",
           "formd/people.csv.gz",
           ["cik", "name", "is_entity", "roles", "clarification", "city", "state", "first_seen", "last_seen",

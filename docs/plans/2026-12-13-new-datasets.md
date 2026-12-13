@@ -131,7 +131,11 @@ in the release, email/phone gated.
   666 people. Public filings show far fewer than the 1,500–2,500 estimated: single-family offices that file 13F
   mostly file under entity names that can't be told from hedge funds. `thirteenf.py` was not changed: the script
   reads 13F cover, signature and summary pages itself.
-- [ ] 2 Banks and trust companies
+- [x] 2 Banks and trust companies: done 2026-12-13. 1,719 US institutions (1,001 state banks, 248 national banks,
+  102 savings, 65 national trusts, 303 state trust companies from NIC with no Call Report figures), 60,429 RC-T rows
+  over 103 quarters (2001 Q1 to 2026 Q3). CDR downloads by script (ASP.NET form driven with urllib); NIC is fetched
+  through a Chrome tab (ffiec.gov answers 403 to scripts), so refresh it by hand quarterly. No OCC list needed (NIC
+  covers national trusts). Only 4 RIA matches: bank trust departments are exempt from RIA registration.
 - [ ] 3 Endowments and foundations
 - [ ] 4 Small plans (5500-SF)
 - [ ] 5 Insurance producers (FL + TX)

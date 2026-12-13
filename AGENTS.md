@@ -14,6 +14,8 @@
 - Every answer includes `as_of` (the data date). Report it. The free release is monthly.
 - `aum_m` in `firms` is the last filed figure. `aum_nowcast.nowcast_m` is today's estimate.
 - In `teams` and `events`, `city` and `state` are where the advisor landed, not the firm's headquarters.
+- `banks_trust.rssd` is the Federal Reserve ID (joins `bank_trust_quarters`); `crd` is set only when the bank or
+  trust company is also a registered adviser. State trust companies file no Call Report, so their figures are blank.
 
 ## Working on this repo
 - Layout:
