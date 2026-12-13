@@ -10,6 +10,7 @@ Per rep, from the release alone:
 Every output address, whatever its source, is dropped if it or its @domain is on the opt-out list.
 Nothing here leaves the user's machine and enrichment output never enters a release.
 """
+import csv
 from collections import Counter
 
 from riagraph import emails, names
@@ -151,3 +152,38 @@ def free_guess(con, crds, guesses=True, optout=None):
 def summarize(rows):
     by = Counter(r["method"] for r in rows)
     return {"reps": len(rows), "by_method": {m: by.get(m, 0) for m in ("brochure", "guessed", "none")}}
+
+
+PROVIDER_COLUMNS = ["provider", "provider_email", "provider_score", "provider_status"]
+TRACE = [("CRD", "crd"), ("Firm CRD", "firm_crd"), ("Method", "method"), ("Guessed Email", "guessed_email"),
+         ("Confidence", "confidence"), ("Source URL", "source_url")]
+# Apollo and Hunter both map columns in their upload screen; these are their own field labels.
+FORMATS = {
+    "apollo": [("First Name", "first"), ("Last Name", "last"), ("Company", "firm_name"), ("Website", "domain"),
+               ("Email", "email")] + TRACE,
+    "hunter": [("First name", "first"), ("Last name", "last"), ("Domain", "domain"), ("Company", "firm_name"),
+               ("Email", "email")] + TRACE,
+}
+PAID_PER_ROW = {"apollo", "hunter"}  # those tools spend credits per row: by default send only rows still missing one
+
+
+def write_csv(rows, fmt="plain", path=None, stream=None, all_rows=False):
+    """Write rows shaped for an import into Apollo, Hunter or Clay (plain/clay: every column, every row).
+    Returns how many rows were written."""
+    if fmt not in ("plain", "clay", *FORMATS):
+        raise ValueError(f"unknown format {fmt!r}: use plain, clay, apollo or hunter")
+    if fmt in FORMATS:
+        cols = FORMATS[fmt]
+    else:
+        extra = [c for c in PROVIDER_COLUMNS if any(c in r for r in rows)]
+        cols = [(c, c) for c in COLUMNS + extra]
+    keep = [r for r in rows if all_rows or fmt not in PAID_PER_ROW or not r.get("email")]
+    fh = open(path, "w", newline="") if path else stream
+    try:
+        w = csv.writer(fh)
+        w.writerow([h for h, _ in cols])
+        w.writerows([("" if r.get(k) is None else r.get(k, "")) for _, k in cols] for r in keep)
+    finally:
+        if path:
+            fh.close()
+    return len(keep)

@@ -15,9 +15,9 @@ import urllib.parse
 import urllib.request
 
 from riagraph import emails
+from riagraph.enrich import PROVIDER_COLUMNS
 
 ENV = {"hunter": "HUNTER_API_KEY", "apollo": "APOLLO_API_KEY"}
-PROVIDER_COLUMNS = ["provider", "provider_email", "provider_score", "provider_status"]
 BACKOFF = (2, 5)  # seconds to wait before each retry after a rate limit
 THROTTLE = 0.1  # between calls: Hunter allows 15 a second
 

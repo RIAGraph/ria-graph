@@ -93,3 +93,55 @@ def test_learn_format_needs_majority():
     assert enrich.learn_format([("jane.doe@a.com", "Jane Doe"), ("bsmith@a.com", "Bob Smith"),
                                 ("al@a.com", "Al Gore")]) is None
     assert enrich.learn_format([("info@a.com", "Jane Doe")]) is None
+
+
+def _export_rows():
+    base = dict.fromkeys(enrich.COLUMNS, "")
+    return [dict(base, crd="1", first="Jane", last="Doe", firm_crd="100", firm_name="ACME", domain="acme.com",
+                 email="jane.doe@acme.com", method="brochure", source_url="https://x/12"),
+            dict(base, crd="2", first="John", last="Roe", firm_crd="100", firm_name="ACME", domain="acme.com",
+                 guessed_email="john.roe@acme.com", method="guessed", pattern="first.last", evidence=2,
+                 confidence="medium")]
+
+
+def _read(buf):
+    import csv
+    import io
+    return list(csv.DictReader(io.StringIO(buf.getvalue())))
+
+
+def test_write_csv_plain_and_clay_have_every_row():
+    import io
+    for fmt in ("plain", "clay"):
+        buf = io.StringIO()
+        assert enrich.write_csv(_export_rows(), fmt, stream=buf) == 2
+        got = _read(buf)
+        assert [r["crd"] for r in got] == ["1", "2"] and list(got[0])[:3] == ["crd", "first", "last"]
+        assert got[1]["email"] == "" and got[1]["guessed_email"] == "john.roe@acme.com"
+
+
+def test_write_csv_apollo_and_hunter_only_missing_emails_unless_all():
+    import io
+    buf = io.StringIO()
+    assert enrich.write_csv(_export_rows(), "apollo", stream=buf) == 1
+    got = _read(buf)
+    assert list(got[0])[:5] == ["First Name", "Last Name", "Company", "Website", "Email"]
+    assert got[0]["Email"] == "" and got[0]["Guessed Email"] == "john.roe@acme.com" and got[0]["CRD"] == "2"
+    buf = io.StringIO()
+    assert enrich.write_csv(_export_rows(), "hunter", stream=buf, all_rows=True) == 2
+    got = _read(buf)
+    assert list(got[0])[:4] == ["First name", "Last name", "Domain", "Company"]
+    assert got[0]["Email"] == "jane.doe@acme.com" and got[0]["Source URL"] == "https://x/12"
+    with pytest.raises(ValueError):
+        enrich.write_csv([], "salesforce", stream=io.StringIO())
+
+
+def test_write_csv_keeps_provider_columns_and_never_a_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("HUNTER_API_KEY", "sk_SECRET")
+    rows = _export_rows()
+    rows[1].update(provider="hunter", provider_email="jroe@acme.com", provider_score=90, provider_status="valid",
+                   email="jroe@acme.com", method="hunter")
+    p = tmp_path / "out.csv"
+    enrich.write_csv(rows, "plain", path=p)
+    text = p.read_text()
+    assert "provider_score" in text.splitlines()[0] and "jroe@acme.com" in text and "sk_SECRET" not in text
