@@ -145,3 +145,65 @@ def test_write_csv_keeps_provider_columns_and_never_a_key(tmp_path, monkeypatch)
     enrich.write_csv(rows, "plain", path=p)
     text = p.read_text()
     assert "provider_score" in text.splitlines()[0] and "jroe@acme.com" in text and "sk_SECRET" not in text
+
+
+def _cli_db(tmp_path, monkeypatch):
+    _db(tmp_path).close()
+    monkeypatch.setenv("RIAGRAPH_DB", str(tmp_path / "rel" / "riagraph.duckdb"))
+    monkeypatch.setenv("RIAGRAPH_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(emails, "OPTOUT", tmp_path / "no-optouts.txt")
+
+
+def test_cli_enrich_file_end_to_end(tmp_path, monkeypatch, capsys):
+    import csv
+    from riagraph import cli
+    _cli_db(tmp_path, monkeypatch)
+    src = tmp_path / "reps.csv"
+    src.write_text("CRD,note\n1,a\n2,b\n6,c\n")
+    out = tmp_path / "out.csv"
+    cli.main(["enrich", str(src), "-o", str(out)])
+    rows = list(csv.DictReader(out.open()))
+    assert [(r["crd"], r["method"]) for r in rows] == [("1", "brochure"), ("2", "guessed"), ("6", "guessed")]
+    err = capsys.readouterr().err
+    assert "3 reps" in err and "brochure 1" in err and str(out) in err
+
+
+def test_cli_enrich_sql_default_path_and_format(tmp_path, monkeypatch, capsys):
+    from riagraph import cli
+    _cli_db(tmp_path, monkeypatch)
+    cli.main(["enrich", "--sql", "select crd from people where crd in ('1', '2')", "--format", "apollo"])
+    files = list((tmp_path / "home" / "exports").glob("*enrich*.csv"))
+    assert len(files) == 1
+    lines = files[0].read_text().splitlines()
+    assert lines[0].startswith("First Name,Last Name") and len(lines) == 2  # Jane has an email: left out
+
+
+def test_cli_enrich_provider_without_key_fails_before_work(tmp_path, monkeypatch, capsys):
+    from riagraph import cli
+    _cli_db(tmp_path, monkeypatch)
+    monkeypatch.delenv("HUNTER_API_KEY", raising=False)
+    with pytest.raises(SystemExit):
+        cli.main(["enrich", "--sql", "select crd from people", "--hunter", "-o", str(tmp_path / "o.csv")])
+    assert "HUNTER_API_KEY" in capsys.readouterr().err and not (tmp_path / "o.csv").exists()
+
+
+def test_cli_enrich_with_provider(tmp_path, monkeypatch, capsys):
+    from riagraph import cli, providers
+    _cli_db(tmp_path, monkeypatch)
+    monkeypatch.setenv("HUNTER_API_KEY", "sk_SECRET")
+
+    class FakeHunter:
+        name = "hunter"
+
+        def find(self, first, last, domain, company=""):
+            return {"email": f"{first[0]}{last}@acmewealth.com".lower(), "score": 88, "status": "valid"}
+
+    monkeypatch.setattr(providers, "get", lambda name: FakeHunter())
+    monkeypatch.setattr(providers, "THROTTLE", 0)
+    out = tmp_path / "o.csv"
+    cli.main(["enrich", "--sql", "select crd from people where crd in ('1', '2')", "--hunter", "--recheck",
+              "-o", str(out)])
+    text = out.read_text()
+    assert "jroe@acmewealth.com" in text and "sk_SECRET" not in text
+    err = capsys.readouterr().err
+    assert "hunter: looked up 1" in err and "sk_SECRET" not in err

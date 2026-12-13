@@ -151,7 +151,10 @@ def free_guess(con, crds, guesses=True, optout=None):
 
 def summarize(rows):
     by = Counter(r["method"] for r in rows)
-    return {"reps": len(rows), "by_method": {m: by.get(m, 0) for m in ("brochure", "guessed", "none")}}
+    out = {"reps": len(rows), "by_method": {m: by.get(m, 0) for m in ("brochure", "guessed", "none")}}
+    if extra := {m: n for m, n in by.items() if m not in out["by_method"]}:
+        out["by_provider"] = extra
+    return out
 
 
 PROVIDER_COLUMNS = ["provider", "provider_email", "provider_score", "provider_status"]
@@ -187,3 +190,42 @@ def write_csv(rows, fmt="plain", path=None, stream=None, all_rows=False):
         if path:
             fh.close()
     return len(keep)
+
+
+def run(con, crds=None, sql=None, provider=None, recheck=False, guesses=True, cap=CAP, optout=None):
+    """Select reps, free guess, then (local only) the user's provider. provider: a client from providers.get."""
+    from riagraph import providers
+    picked, notes = select_reps(con, crds=crds, sql=sql, cap=cap)
+    out = free_guess(con, picked, guesses=guesses, optout=optout)
+    out["notes"] = notes + out["notes"]
+    if provider is not None:
+        out["provider"] = providers.run_provider(out["rows"], provider, recheck=recheck, optout=optout)
+        out["summary"] = summarize(out["rows"])
+    return out
+
+
+def read_crds(path):
+    """CRDs from a CSV with a crd column (any case), or a plain list of one CRD per line."""
+    with open(path, newline="", encoding="utf-8-sig") as fh:
+        text = fh.read()
+    lines = text.splitlines()
+    if not lines:
+        return []
+    header = [h.strip().lower() for h in next(csv.reader([lines[0]]))]
+    if "crd" in header:
+        i = header.index("crd")
+        return [r[i] for r in csv.reader(lines[1:]) if len(r) > i]
+    if all(x.strip().isdigit() for x in lines if x.strip()):
+        return [x.strip() for x in lines]
+    raise ValueError(f"{path}: needs a column named crd (the rep's CRD)")
+
+
+def summary_lines(out):
+    s = out["summary"]
+    m = s["by_method"]
+    lines = [f"{s['reps']} reps: brochure {m['brochure']}, guessed {m['guessed']}, none {m['none']}"
+             + "".join(f", {k} {v}" for k, v in s.get("by_provider", {}).items())]
+    if p := out.get("provider"):
+        lines.append(f"{p['provider']}: looked up {p['looked_up']}, found {p['found']}, "
+                     f"credits used about {p['credits_used']}" + (f" (stopped: {p['stopped']})" if p["stopped"] else ""))
+    return lines + out["notes"]

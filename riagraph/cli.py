@@ -4,6 +4,8 @@
   riagraph serve [--host 127.0.0.1] [--port 8095]   the hosted MCP server over HTTP (see riagraph/hosted.py)
   riagraph data status|update [--if-newer]   show / download the monthly release (checked daily on its own)
   riagraph query "SELECT ..." [--csv [-o file.csv]]   run read-only SQL, print JSON (or every row as CSV)
+  riagraph enrich (FILE.csv | --sql "SELECT crd ...") [--hunter|--apollo] [--recheck] [--all]
+                  [--format plain|clay|apollo|hunter] [-o out.csv]   contact emails for reps (see README)
   riagraph chart "SELECT ..."       chart a query: text chart here, full chart in the browser
   riagraph release build [--data data] [--out data/release/<date>] [--ship-emails]   build a release
   riagraph release optout EMAIL|@DOMAIN   keep an address (or a whole domain) out of every future release
@@ -23,6 +25,29 @@ def _status():
         return data.status()
     except Exception:  # noqa: BLE001 - a broken file still shows the banner, with the hint to update
         return {"installed": False}
+
+
+def _enrich(a, ap, data):
+    import datetime as dt
+
+    from riagraph import enrich, providers
+    if bool(a.file) == bool(a.sql):
+        ap.error("enrich needs a CSV file of CRDs or --sql, not both")
+    name = "hunter" if a.hunter else "apollo" if a.apollo else None
+    try:
+        client = providers.get(name) if name else None
+        crds = enrich.read_crds(a.file) if a.file else None
+        out = enrich.run(data.connect(), crds=crds, sql=a.sql, provider=client, recheck=a.recheck)
+    except (providers.ProviderError, ValueError, OSError) as e:
+        ap.error(str(e))
+    except Exception as e:  # noqa: BLE001 - a bad --sql comes back as DuckDB's own message
+        ap.error(f"{type(e).__name__}: {e}")
+    path = Path(a.out) if a.out else data.home() / "exports" / f"{dt.datetime.now():%Y-%m-%d-%H%M%S}-enrich.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = enrich.write_csv(out["rows"], a.format, path=path, all_rows=a.all)
+    for line in enrich.summary_lines(out):
+        print(line, file=sys.stderr)
+    print(f"{n} rows → {path}", file=sys.stderr)
 
 
 def main(argv=None):
@@ -48,6 +73,16 @@ def main(argv=None):
     q.add_argument("--limit", type=int, default=200, help="JSON output only (max 2000)")
     q.add_argument("--csv", action="store_true", help="every row as CSV (for Clay, Apollo, Sheets); no row cap")
     q.add_argument("-o", "--out", help="with --csv: write to this file instead of stdout")
+    e = sub.add_parser("enrich", help="contact emails for chosen reps")
+    e.add_argument("file", nargs="?", help="CSV with a crd column (or one CRD per line)")
+    e.add_argument("--sql", help="read-only SELECT returning a crd column, instead of a file")
+    pv = e.add_mutually_exclusive_group()
+    pv.add_argument("--hunter", action="store_true", help="look up the rest with your HUNTER_API_KEY")
+    pv.add_argument("--apollo", action="store_true", help="look up the rest with your APOLLO_API_KEY")
+    e.add_argument("--recheck", action="store_true", help="with --hunter/--apollo: also look up guessed emails")
+    e.add_argument("--all", action="store_true", help="apollo/hunter formats: include reps that already have one")
+    e.add_argument("--format", default="plain", choices=["plain", "clay", "apollo", "hunter"])
+    e.add_argument("-o", "--out", help="output CSV (default: ~/.riagraph/exports/<time>-enrich.csv)")
     c = sub.add_parser("chart")
     c.add_argument("sql")
     c.add_argument("--kind", choices=["bar", "hbar", "line", "area", "scatter"],
@@ -78,8 +113,11 @@ def main(argv=None):
         hosted.main(a.host, a.port)
         return
     from riagraph import data
-    if a.cmd in ("chart", "query"):
+    if a.cmd in ("chart", "query", "enrich"):
         data.auto_update()
+    if a.cmd == "enrich":
+        _enrich(a, ap, data)
+        return
     if a.cmd == "data":
         if a.action == "status":
             out = data.status()
