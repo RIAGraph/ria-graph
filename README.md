@@ -109,6 +109,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `form_d.py` | Private offerings since 2008: issuers, broker-dealers and reps paid to sell them, executives, links to RIAs | SEC Form D data sets |
 | `family_offices.py` | US family offices seen in filings (registered multi-family offices, people and family-named 13F filers, exempt reporting advisers), their Form D vehicles, owners, 13F signers | Form ADV, Form 13F, Form D (run after those) |
 | `banks.py` | Banks and trust companies with trust powers (incl. state trust companies with no Call Report), parent holding company, website, matching RIA; fiduciary assets and accounts per quarter since 2001 | FFIEC Call Reports (Schedule RC-T), FFIEC NIC, FDIC BankFind |
+| `nonprofits.py` | Private foundations and endowed charities ($25M+): assets, endowment, grants, officers and trustees with pay, and the investment managers they pay (matched to RIAs) | IRS Form 990 / 990-PF e-file XML (TEOS), IRS Business Master File |
 | `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them | DOL Form 5500 |
 | `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
 | `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
@@ -135,6 +136,8 @@ mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
 .venv/bin/python scripts/banks.py fetch-cdr && .venv/bin/python scripts/banks.py fetch-fdic
 .venv/bin/python scripts/banks.py serve-nic   # then run `banks.py js` output in a tab on ffiec.gov/npw (quarterly)
 .venv/bin/python scripts/banks.py build --out data/banks/$(date +%F)
+.venv/bin/python scripts/nonprofits.py fetch    # ~30k filings by HTTP range request from the IRS zips; reruns fetch only new ones
+.venv/bin/python scripts/nonprofits.py build --out data/nonprofits/$(date +%F)
 .venv/bin/python scripts/form5500.py fetch && .venv/bin/python scripts/form5500.py build
 ```
 

@@ -16,6 +16,8 @@
 - In `teams` and `events`, `city` and `state` are where the advisor landed, not the firm's headquarters.
 - `banks_trust.rssd` is the Federal Reserve ID (joins `bank_trust_quarters`); `crd` is set only when the bank or
   trust company is also a registered adviser. State trust companies file no Call Report, so their figures are blank.
+- `nonprofits.ein` joins `nonprofit_officers` and `nonprofit_contractors`. To find who manages a foundation's or
+  endowment's money, filter `nonprofit_contractors` on `is_investment = '1'`; `crd` links to `firms`.
 
 ## Working on this repo
 - Layout:

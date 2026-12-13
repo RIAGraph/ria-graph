@@ -164,6 +164,34 @@ TABLES = [
           ["rssd", "period", "fiduciary_assets_m", "managed_m", "non_managed_m", "managed_accounts",
            "non_managed_accounts", "custody_m", "personal_trust_m", "retirement_m", "ira_m", "foundation_endowment_m",
            "fiduciary_income_m"]),
+    Table("nonprofits", "US private foundations and endowed charities from their latest e-filed Form 990 / 990-PF "
+          "(IRS TEOS, the two newest index years). kind: private_foundation (990-PF; total_assets_m = fair market "
+          "value) | endowment (990 with a Schedule D endowment fund) | other (990, $25M+ in securities). Floor: $25M "
+          "(total assets; securities for other). Money in $M: investments_public_m = listed stocks and bonds, "
+          "investments_other_m = other securities and funds, endowment_eoy_m / endowment_boy_m = Schedule D "
+          "endowment at year end / start, grants_paid_m (990-PF). investment_managers = contractors paid for "
+          "investment services (see nonprofit_contractors), investment_fees_m = what they were paid. ntee and "
+          "foundation_code come from the IRS Business Master File. tax_period = YYYY-MM the return covers.",
+          "nonprofits/nonprofits.csv",
+          ["ein", "name", "kind", "ntee", "foundation_code", "city", "state", "phone", "website", "principal_officer",
+           "return_type", "tax_period", "total_assets_m", "book_assets_m", "investments_public_m",
+           "investments_other_m", "endowment_eoy_m", "endowment_boy_m", "grants_paid_m", "officers",
+           "investment_managers", "investment_fees_m", "object_id"]),
+    Table("nonprofit_officers", "Officers, trustees, directors and key employees listed on each nonprofit's latest "
+          "990 (Part VII) or 990-PF (Part VIII), with average weekly hours and total compensation ($: reportable "
+          "pay from the organization and related organizations plus other compensation; on the 990-PF, pay plus "
+          "benefits and expense allowances). The is_* flags come from the 990 checkboxes (blank on the 990-PF); "
+          "is_entity = a company, e.g. a bank serving as trustee. No addresses.",
+          "nonprofits/nonprofit_officers.csv",
+          ["ein", "name", "title", "hours", "compensation", "is_trustee", "is_officer", "is_key_employee",
+           "is_former", "is_entity", "tax_period"]),
+    Table("nonprofit_contractors", "The highest-paid independent contractors on each nonprofit's latest 990 / 990-PF "
+          "(over $100K on the 990, over $50K on the 990-PF), with services and compensation ($). is_investment = "
+          "investment management, advice, OCIO or trustee services. crd = the RIA with that name (same state, or "
+          "the only one by that name; crd_match says how), set for investment contractors only.",
+          "nonprofits/nonprofit_contractors.csv",
+          ["ein", "name", "services", "compensation", "city", "state", "is_investment", "crd", "crd_match",
+           "tax_period"]),
     Table("formd_people", "Executives, directors and promoters named on Form D filings (city/state only).",
           "formd/people.csv.gz",
           ["cik", "name", "is_entity", "roles", "clarification", "city", "state", "first_seen", "last_seen",

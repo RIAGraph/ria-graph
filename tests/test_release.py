@@ -272,3 +272,31 @@ def test_bank_tables(data_root, tmp_path):
     db = out / "riagraph.duckdb"
     assert q(db, "select rssd, charter, crd from banks_trust") == [("0451965", "state trust", "900")]
     assert q(db, "select rssd, fiduciary_assets_m from bank_trust_quarters") == [("0451965", 75.0)]
+
+
+def test_nonprofit_tables(data_root, tmp_path):
+    from conftest import _csv
+    d = data_root / "nonprofits" / "2026-01-15"
+    _csv(d / "nonprofits.csv",
+         ["ein", "name", "kind", "ntee", "foundation_code", "city", "state", "phone", "website", "principal_officer",
+          "return_type", "tax_period", "total_assets_m", "book_assets_m", "investments_public_m",
+          "investments_other_m", "endowment_eoy_m", "endowment_boy_m", "grants_paid_m", "officers",
+          "investment_managers", "investment_fees_m", "object_id"],
+         [["012345678", "ACME FOUNDATION", "private_foundation", "T20", "04", "DENVER", "CO", "3035550100", "",
+           "", "990PF", "2025-12", "107.81", "74.53", "69.32", "37.38", "", "", "9.02", "2", "ACME CAPITAL LLC",
+           "0.07", "202500000000000001"]])
+    _csv(d / "nonprofit_officers.csv",
+         ["ein", "name", "title", "hours", "compensation", "is_trustee", "is_officer", "is_key_employee",
+          "is_former", "is_entity", "tax_period"],
+         [["012345678", "JANE SMITH", "PRESIDENT", "10.0", "45000", "", "", "", "", "", "2025-12"]])
+    _csv(d / "nonprofit_contractors.csv",
+         ["ein", "name", "services", "compensation", "city", "state", "is_investment", "crd", "crd_match",
+          "tax_period"],
+         [["012345678", "ACME CAPITAL LLC", "Investment Advice", "69666", "LAGUNA NIGUEL", "CA", "1", "100",
+           "name_state", "2025-12"]])
+    out = tmp_path / "rel_np"
+    release.build(data_root, out)
+    db = out / "riagraph.duckdb"
+    assert q(db, "select ein, kind, total_assets_m from nonprofits") == [("012345678", "private_foundation", 107.81)]
+    assert q(db, "select name, compensation from nonprofit_officers") == [("JANE SMITH", 45000)]
+    assert q(db, "select name, crd from nonprofit_contractors") == [("ACME CAPITAL LLC", "100")]

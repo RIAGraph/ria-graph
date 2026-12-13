@@ -136,6 +136,13 @@ in the release, email/phone gated.
   over 103 quarters (2001 Q1 to 2026 Q3). CDR downloads by script (ASP.NET form driven with urllib); NIC is fetched
   through a Chrome tab (ffiec.gov answers 403 to scripts), so refresh it by hand quarterly. No OCC list needed (NIC
   covers national trusts). Only 4 RIA matches: bank trust departments are exempt from RIA registration.
-- [ ] 3 Endowments and foundations
+- [x] 3 Endowments and foundations: done 2026-12-13. `scripts/nonprofits.py fetch|build` -> 18,992 nonprofits at
+  $25M+ (6,517 private foundations, 9,953 endowments, 2,522 other with $25M+ in securities; $7.3T total assets),
+  375,105 officers/trustees, 42,670 contractors of which 4,300 are paid for investment services (1,717 matched to an
+  RIA CRD; big banks and wirehouses stay unmatched because their RIA entities have other names). Source: the latest
+  990/990-PF per EIN in the 2025-2026 TEOS indexes for 501(c)(3)/4947 orgs with BMF assets >= $20M (32,203
+  filings, read by HTTP range request from 27 zips, ~1 h first run; 523 MB gz XML). Gotchas: the index omits some
+  zips (05B), so fetch probes next letters; a third of the zips use Deflate64 (`inflate64` dependency); irs.gov
+  cuts BMF downloads short, so each file is checked. Form D / 13F name links (feeds step 1) not done.
 - [ ] 4 Small plans (5500-SF)
 - [ ] 5 Insurance producers (FL + TX)
