@@ -19,6 +19,7 @@ pipeline = [
   "inflate64",
   "protego",
   "scrapling[fetchers]",
+  "certifi",
 ]
 dev = ["pytest", "ruff>=0.15,<0.16"]
 

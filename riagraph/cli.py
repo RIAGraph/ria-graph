@@ -7,7 +7,7 @@
   riagraph enrich (FILE.csv | --sql "SELECT crd ...") [--hunter|--apollo] [--recheck] [--all]
                   [--format plain|clay|apollo|hunter] [-o out.csv]   contact emails for reps (see README)
   riagraph chart "SELECT ..."       chart a query: text chart here, full chart in the browser
-  riagraph release build [--data data] [--out data/release/<date>] [--ship-emails]   build a release
+  riagraph release build [--data data] [--out data/release/<date>] [--ship-emails] [--ship-contacts]   build a release
   riagraph release optout EMAIL|@DOMAIN   keep an address (or a whole domain) out of every future release
   riagraph release check DIR [--against manifest|url]   stop a broken build from shipping (exit 1 + reasons)
 """
@@ -101,6 +101,8 @@ def main(argv=None):
     r.add_argument("--against", help="check: manifest file or URL to compare with (default: the published release)")
     r.add_argument("--ship-emails", action="store_true",
                    help="build: include brochure_emails (off until the legal review clears it)")
+    r.add_argument("--ship-contacts", action="store_true",
+                   help="build: include producer_contacts (off until the legal review clears regulator-filed emails)")
     r.add_argument("--optout-file", help="opt-out list (default: riagraph/data/email_optout.txt in the package)")
     a = ap.parse_args(argv)
 
@@ -188,6 +190,7 @@ def main(argv=None):
         from riagraph import release
         out = release.build(a.data, a.out or f"{a.data}/release/{date.today().isoformat()}",
                             log=lambda m: print(m, file=sys.stderr), ship_emails=a.ship_emails,
+                            ship_contacts=a.ship_contacts,
                             **({"optout": a.optout_file} if a.optout_file else {}))
     json.dump(out, sys.stdout, indent=2, default=str)
     print()

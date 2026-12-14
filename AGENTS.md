@@ -22,6 +22,9 @@
   is named on (`cik` joins `formd_offerings`).
 - `f5500_plans.form` is 5500 or 5500-SF. Small plans (5500-SF) never name an advisor or recordkeeper (no Schedule C);
   `broker_comp > 0` means an insurance broker is paid. Broker names are in `f5500_ins_brokers` (full 5500 only).
+- `producers.npn` (national producer number, text) joins `producer_appointments` and `producer_contacts`. Florida
+  lists agents from every state (non-resident licenses); Texas only adds city/state. `producers.crd` links an agent to
+  `people` (name + state match, unique both sides). Filter lines with `lines like '%annuity%'` etc.
 
 ## Working on this repo
 - Layout:
@@ -34,6 +37,8 @@
   never add crawl output, enrichment output, or anything that isn't public filing data. The one email table,
   `brochure_emails` (addresses firms print in their own SEC brochures), is gated (`--ship-emails`) and filtered by
   `riagraph/emails.py` (free-mail, regulators, third parties, opt-outs in `riagraph/data/email_optout.txt`).
+  `producer_contacts` (Florida's published work emails, business phones and addresses) is gated the same way; free-mail
+  emails and mailing addresses never ship (they stay in `contacts_private.csv.gz`, outside `TABLES`).
 - Enrichment (`riagraph/enrich.py`, `riagraph/providers.py`): output never enters a release. Provider keys come only
   from environment variables on the user's machine, go only in request headers, and never appear in a URL, log,
   exception or output file (tests check this). The hosted server never guesses, never calls a provider and writes no

@@ -110,6 +110,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `family_offices.py` | US family offices seen in filings (registered multi-family offices, people and family-named 13F filers, exempt reporting advisers), their Form D vehicles, owners, 13F signers | Form ADV, Form 13F, Form D (run after those) |
 | `banks.py` | Banks and trust companies with trust powers (incl. state trust companies with no Call Report), parent holding company, website, matching RIA; fiduciary assets and accounts per quarter since 2001 | FFIEC Call Reports (Schedule RC-T), FFIEC NIC, FDIC BankFind |
 | `nonprofits.py` | Private foundations and endowed charities ($25M+): assets, endowment, grants, officers and trustees with pay, the investment managers they pay (matched to RIAs), their own 13F filings and Form D offerings | IRS Form 990 / 990-PF e-file XML (TEOS), IRS Business Master File |
+| `producers.py` | Licensed insurance agents in Florida (agents from every state, via non-resident licenses) and Texas: lines (life, annuity, variable annuity, health, P&C), carrier appointments, matching IAPD rep; Florida work emails, business phones and addresses (gated like brochure emails) | Florida DFS licensee bulk downloads, Texas DOI on data.texas.gov |
 | `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them; small plans (5500-SF) with broker fees, TPA and custodian; insurance brokers and commissions (Schedule A) | DOL Form 5500, 5500-SF, Schedules A, C, H |
 | `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
 | `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
@@ -138,6 +139,8 @@ mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
 .venv/bin/python scripts/banks.py build --out data/banks/$(date +%F)
 .venv/bin/python scripts/nonprofits.py fetch    # ~30k filings by HTTP range request from the IRS zips; reruns fetch only new ones
 .venv/bin/python scripts/nonprofits.py build --out data/nonprofits/$(date +%F)
+.venv/bin/python scripts/producers.py fetch    # FL + TX daily files, ~1.5 GB raw (kept gzipped, newest two)
+.venv/bin/python scripts/producers.py build --out data/producers/$(date +%F)
 .venv/bin/python scripts/form5500.py fetch && .venv/bin/python scripts/form5500.py build
 ```
 
@@ -206,7 +209,9 @@ gh release create data-$(date +%Y-%m) data/release/<date>/riagraph.duckdb.gz dat
 
 Only the tables and columns listed in `riagraph/release.py` (`TABLES`) are shipped. Crawled emails and enrichment output never ship.
 
-The only emails a release can hold are the ones firms print in their own Form ADV Part 2A brochures (`scripts/brochure_emails.py`, table `brochure_emails`, with the source brochure and its date). That table ships only with `riagraph release build --ship-emails`. Free-mail, regulator and third-party addresses are left out, and so is anyone on the opt-out list. To keep an address (or a whole domain) out of every future release:
+Emails in a release come from two public sources. The first is the addresses firms print in their own Form ADV Part 2A brochures (`scripts/brochure_emails.py`, table `brochure_emails`, with the source brochure and its date). That table ships only with `riagraph release build --ship-emails`. Free-mail, regulator and third-party addresses are left out, and so is anyone on the opt-out list.
+
+`producer_contacts` (work emails, business phones and business addresses that Florida publishes for every agent it licenses, `scripts/producers.py`) has its own gate, `--ship-contacts`, which stays off until the legal review clears regulator-filed emails. Free-mail emails and mailing addresses never ship; the opt-out list applies here too. To keep an address (or a whole domain) out of every future release:
 
 ```sh
 .venv/bin/riagraph release optout someone@firm.com     # or @firm.com; stores only a sha256 hash in riagraph/data/email_optout.txt

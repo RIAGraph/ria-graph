@@ -155,4 +155,13 @@ in the release, email/phone gated.
   are typos (one 2024 row said $563 trillion): blanked. Build peaks at ~40 GB RAM (fine on the Mac, not on the
   Hetzner box). Release grows 603 MB -> 1.39 GB (gz 345 -> 844 MB); queries stay in ms under 1 GB / 1 thread.
   Not checked: free disk on the hosted box before the 2027-01-03 release (needs ssh).
-- [ ] 5 Insurance producers (FL + TX)
+- [x] 5 Insurance producers (FL + TX), 2026-12-13: `scripts/producers.py fetch|build` -> `data/producers/<date>/`.
+  1,100,915 producers (FL 423k, TX 353k, both 324k; adjuster-only people dropped), 7,559,681 carrier appointments
+  (FL 3.04M, TX 4.52M), 747,559 FL contacts of which 362,861 have a work email (free-mail, ISP, government and
+  misspelled webmail domains blanked), 129,262 linked to an IAPD rep (92,817 name + city, 36,445 name + state).
+  Release tables `producers`, `producer_appointments` (free) and `producer_contacts` (gated by `--ship-contacts`,
+  off until the lawyer clears regulator-filed emails); free-mail emails and mailing addresses stay in
+  `contacts_private.csv.gz`, never shipped. Local release of the three tables: 190 MB, 116 MB gz. Gotchas: FL bulk
+  files are dated and listed on the BulkDownload page; data.texas.gov's one-shot rows.csv export cuts off with a
+  500 mid-file, so Texas is read page by page from the SODA API (retries, row total checked against count(*); the
+  4.56M-row appointments file takes ~3.5 h); one FL appointment dated 1200 is blanked (dates before 1900).
