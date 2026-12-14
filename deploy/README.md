@@ -20,10 +20,17 @@ then `chown root:root`, `chmod 644`), and once DNS points at the box append `dep
 | Time per query | 20 s, then interrupted | `RIAGRAPH_QUERY_TIMEOUT` |
 | Rate | 60/min per MCP session (burst 20), 600/min per client IP (burst 120) | `RIAGRAPH_*_PER_MIN` |
 | Request size | 256 KB | Caddy + app |
-| Exposure | port bound to 127.0.0.1; Caddy forwards only `/mcp`, `/health`; read-only root and data; non-root; all capabilities dropped | `compose.yml` |
+| Exposure | port bound to 127.0.0.1; Caddy forwards only `/mcp`, `/health`, `/exports/*`; read-only root and data; non-root; all capabilities dropped | `compose.yml` |
 
 New MCP clients don't send a session id, so for them the per-IP limit applies. claude.ai traffic arrives from Anthropic's
 IPs, which is why the IP limit is loose and the box-wide caps above are the real fail-safe.
+
+## CSV exports
+The hosted `export_csv` tool (on only when `RIAGRAPH_EXPORT_DIR` is set) writes the CSV to `/opt/riagraph/exports` on the box
+(mounted read-write at `/exports`, owned by uid 10001 = container user `rg`; on disk, not tmpfs, so it doesn't eat the
+1.5 GB memory cap) and returns `https://mcp.riagraph.com/exports/<32 hex>-<name>.csv` (`RIAGRAPH_PUBLIC_URL`).
+Caps: 50,000 rows per export, links expire after 24 h, 2 GB total (past that, new exports are refused until old ones expire), 10 exports per hour per session.
+Code: `riagraph/exports.py`, route in `riagraph/hosted.py`. Unknown or expired names return 404.
 
 ## Monitoring and alerts
 - `curl -s 127.0.0.1:8095/stats` on the box: requests, 5xx, 429s, sessions, p50/p95 per tool, data date.

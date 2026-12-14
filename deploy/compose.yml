@@ -6,11 +6,13 @@ services:
     image: riagraph-mcp:latest
     container_name: riagraph-mcp
     restart: unless-stopped
-    ports: ["127.0.0.1:8095:8095"]          # never public; Caddy proxies /mcp and /health only
-    volumes: ["/opt/riagraph/data:/data:ro"]
+    ports: ["127.0.0.1:8095:8095"]          # never public; Caddy proxies /mcp, /health and /exports/* only
+    volumes: ["/opt/riagraph/data:/data:ro", "/opt/riagraph/exports:/exports:rw"]   # exports on disk, not tmpfs (tmpfs counts against mem_limit)
     environment:
       RIAGRAPH_HOSTS: mcp.riagraph.com,localhost,127.0.0.1
-      RIAGRAPH_TRUSTED_PROXIES: 172.31.95.1   # the bridge gateway: what Caddy's connections arrive from
+      RIAGRAPH_TRUSTED_PROXIES: 172.31.95.1
+      RIAGRAPH_EXPORT_DIR: /exports          # turns on the hosted export_csv tool (50k rows, 24 h, 2 GB total)
+      RIAGRAPH_PUBLIC_URL: https://mcp.riagraph.com   # the bridge gateway: what Caddy's connections arrive from
     # hard caps so it can never starve the other services on the box
     cpus: 1.5
     mem_limit: 1536m

@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 rsync -az --delete --exclude .venv --exclude .git --exclude data --exclude __pycache__ --exclude .pytest_cache \
   --exclude .ruff_cache ./ "$H:/tmp/riagraph-src/"
 ssh "$H" 'set -e
-  sudo mkdir -p /opt/riagraph/src /opt/riagraph/data /opt/riagraph/staging /usr/local/lib/riagraph /etc/riagraph
+  sudo mkdir -p /opt/riagraph/src /opt/riagraph/data /opt/riagraph/staging /usr/local/lib/riagraph /etc/riagraph /opt/riagraph/exports
+  sudo chown 10001:10001 /opt/riagraph/exports   # container user rg
   sudo rsync -a --delete /tmp/riagraph-src/ /opt/riagraph/src/
   for f in alert watchdog refresh report; do sudo install -m 755 /opt/riagraph/src/deploy/$f.sh /usr/local/lib/riagraph/; done
   sudo install -m 644 /opt/riagraph/src/deploy/cron /etc/cron.d/riagraph

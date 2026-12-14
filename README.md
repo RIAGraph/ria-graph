@@ -25,7 +25,7 @@ RIAGraph ships as an MCP server. Your agent gets tools like `search_firms`, `fir
 ```
 https://mcp.riagraph.com/mcp
 ```
-Any MCP client that speaks streamable HTTP can use the same URL; for Claude Code: `claude mcp add --transport http riagraph https://mcp.riagraph.com/mcp`. The hosted server is free and needs no key. It leaves out `export_csv` and `update_data`, and its `enrich` returns brochure emails only.
+Any MCP client that speaks streamable HTTP can use the same URL; for Claude Code: `claude mcp add --transport http riagraph https://mcp.riagraph.com/mcp`. The hosted server is free and needs no key. Its `export_csv` returns a download link instead of a file (up to 50,000 rows; the link lasts 24 hours), it leaves out `update_data`, and its `enrich` returns brochure emails only. Run it locally for exports with no row cap.
 
 **Local install** (adds CSV export, and `enrich` with your own Hunter or Apollo key). The first call downloads the monthly data release (about 900 MB) to `~/.riagraph/`. Everything after that runs locally and offline. You need [uv](https://docs.astral.sh/uv/).
 
