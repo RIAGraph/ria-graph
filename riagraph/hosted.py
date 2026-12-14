@@ -1,6 +1,7 @@
 """Hosted MCP server over HTTP: `riagraph serve`. What claude.ai's "Add custom connector" points at.
 
   /mcp     the MCP endpoint (streamable HTTP)
+  /exports/<id>-<name>.csv   a CSV made by export_csv (unguessable link, lasts 24 h); only with RIAGRAPH_EXPORT_DIR
   /health  200 when a real query against the data works, else 503 (for the watchdog and uptime checks)
   /stats   counts, errors, 429s, p50/p95 per tool, data date. Loopback only, never through the proxy.
 
@@ -54,13 +55,26 @@ class Limits:
     queue_wait: float = 10.0
     query_timeout: float = 20.0
     max_body: int = 256 * 1024
+    # export_csv download links; off unless export_dir is set
+    export_dir: str | None = None
+    public_url: str = "https://mcp.riagraph.com"
+    export_max_rows: int = 50_000
+    export_ttl: float = 24 * 3600
+    export_max_bytes: int = 2 * 1024**3
+    export_per_hour: float = 10
 
     @classmethod
     def from_env(cls):
         return cls(session_per_min=_env("RIAGRAPH_SESSION_PER_MIN", 60), session_burst=_env("RIAGRAPH_SESSION_BURST", 20),
                    ip_per_min=_env("RIAGRAPH_IP_PER_MIN", 600), ip_burst=_env("RIAGRAPH_IP_BURST", 120),
                    max_inflight=_env("RIAGRAPH_MAX_INFLIGHT", 4, int), queue_wait=_env("RIAGRAPH_QUEUE_WAIT", 10),
-                   query_timeout=_env("RIAGRAPH_QUERY_TIMEOUT", 20), max_body=_env("RIAGRAPH_MAX_BODY", 256 * 1024, int))
+                   query_timeout=_env("RIAGRAPH_QUERY_TIMEOUT", 20), max_body=_env("RIAGRAPH_MAX_BODY", 256 * 1024, int),
+                   export_dir=os.environ.get("RIAGRAPH_EXPORT_DIR") or None,
+                   public_url=os.environ.get("RIAGRAPH_PUBLIC_URL", "https://mcp.riagraph.com"),
+                   export_max_rows=_env("RIAGRAPH_EXPORT_MAX_ROWS", 50_000, int),
+                   export_ttl=_env("RIAGRAPH_EXPORT_TTL", 24 * 3600),
+                   export_max_bytes=_env("RIAGRAPH_EXPORT_MAX_BYTES", 2 * 1024**3, int),
+                   export_per_hour=_env("RIAGRAPH_EXPORT_PER_HOUR", 10))
 
 
 class Buckets:
@@ -148,6 +162,7 @@ class HostedApp:
         self.trusted = trusted_peers()
         self.ip_buckets = Buckets(limits.ip_per_min, limits.ip_burst)
         self.session_buckets = Buckets(limits.session_per_min, limits.session_burst)
+        self.export_buckets = Buckets(limits.export_per_hour / 60, limits.export_per_hour)
         self.hash = _Hasher()
 
     async def __call__(self, scope, receive, send):
@@ -165,9 +180,28 @@ class HostedApp:
             return await _send_json(send, 200 if ok else 503, body)
         if path == "/stats" and peer in self.trusted and not proxied:
             return await _send_json(send, 200, {**self.stats.snapshot(), **(await asyncio.to_thread(self._health))[1]})
+        if path.startswith("/exports/") and scope["method"] in ("GET", "HEAD"):
+            return await self._download(scope, send, path.removeprefix("/exports/"))
         if path != "/mcp":
             return await _send_json(send, 404, {"error": "not found; the MCP endpoint is /mcp"})
         return await self._mcp(scope, receive, send, headers, client)
+
+    async def _download(self, scope, send, name):
+        from riagraph import exports
+        f = exports.find(self.limits.export_dir, name, self.limits.export_ttl)
+        if f is None:
+            return await _send_json(send, 404, {"error": "no such export, or its link expired (links last 24 h)"})
+        size = f.stat().st_size
+        await send({"type": "http.response.start", "status": 200, "headers": [
+            (b"content-type", b"text/csv; charset=utf-8"), (b"content-length", str(size).encode()),
+            (b"content-disposition", f'attachment; filename="{exports.download_name(name)}"'.encode()),
+            (b"cache-control", b"private, no-store"), (b"x-content-type-options", b"nosniff")]})
+        if scope["method"] == "HEAD":
+            return await send({"type": "http.response.body", "body": b""})
+        with open(f, "rb") as fh:
+            while chunk := await asyncio.to_thread(fh.read, 1 << 16):
+                await send({"type": "http.response.body", "body": chunk, "more_body": True})
+        await send({"type": "http.response.body", "body": b""})
 
     def _health(self):
         try:
@@ -213,6 +247,10 @@ class HostedApp:
                 wait = self.session_buckets.take(session)
             if wait:
                 return await respond(429, f"rate limit reached; retry in {wait:.0f} s",
+                                     [(b"retry-after", str(max(1, round(wait))).encode())])
+            if tool == "export_csv" and (wait := self.export_buckets.take(session or client)):
+                return await respond(429, f"export limit reached ({self.limits.export_per_hour:g} an hour); "
+                                          f"retry in {wait / 60:.0f} min",
                                      [(b"retry-after", str(max(1, round(wait))).encode())])
             sent = False
 

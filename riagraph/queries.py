@@ -76,17 +76,21 @@ def sql(con, query, limit=200):
 
 
 
-def _write_csv(fh, names, cur):
+def _write_csv(fh, names, cur, max_rows=None):
+    """Write the rows; with max_rows, stop there. Returns (rows written, whether rows were left out)."""
     w = csv.writer(fh)
     w.writerow(names)
     n = 0
-    while batch := cur.fetchmany(10_000):
+    while batch := cur.fetchmany(10_000 if max_rows is None else max(1, min(10_000, max_rows + 1 - n))):
+        if max_rows is not None and n + len(batch) > max_rows:
+            w.writerows(["" if v is None else _clean(v) for v in r] for r in batch[: max_rows - n])
+            return max_rows, True
         w.writerows(["" if v is None else _clean(v) for v in r] for r in batch)
         n += len(batch)
-    return n
+    return n, False
 
 
-def export_csv(con, query, path=None, name=None, stream=None):
+def export_csv(con, query, path=None, name=None, stream=None, max_rows=None):
     """Write every row of a read-only SELECT to a CSV (for Clay, Apollo, Sheets, Excel). No row cap: the result goes
     to a file, not the chat. Default path: ~/.riagraph/exports/<time>-<name>.csv; `stream` (e.g. stdout) instead."""
     from riagraph import data
@@ -96,20 +100,20 @@ def export_csv(con, query, path=None, name=None, stream=None):
             return {"error": "statement returned no rows; only SELECT queries can be exported"}
         names = [d[0] for d in cur.description]
         if stream is not None:
-            n = _write_csv(stream, names, cur)
-            return {"as_of": as_of(con), "path": None, "rows": n, "columns": names}
+            n, cut = _write_csv(stream, names, cur, max_rows)
+            return {"as_of": as_of(con), "path": None, "rows": n, "truncated": cut, "columns": names}
         if path is None:
             slug = re.sub(r"[^a-z0-9]+", "-", (name or "export").lower()).strip("-")[:60] or "export"
             path = data.home() / "exports" / f"{dt.datetime.now():%Y-%m-%d-%H%M%S}-{slug}.csv"
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", newline="", encoding="utf-8") as fh:
-            n = _write_csv(fh, names, cur)
+            n, cut = _write_csv(fh, names, cur, max_rows)
     except Exception as e:  # noqa: BLE001
         if path is not None:
             Path(path).unlink(missing_ok=True)
         return {"error": f"{type(e).__name__}: {e}"}
-    return {"as_of": as_of(con), "path": str(path), "rows": n, "columns": names}
+    return {"as_of": as_of(con), "path": str(path), "rows": n, "truncated": cut, "columns": names}
 
 def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=None, max_aum_m=None, limit=25):
     where, p = [], []

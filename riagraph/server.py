@@ -73,10 +73,34 @@ HOSTED_INSTRUCTIONS = INSTRUCTIONS.replace(
 
 def build_server(hosted=None):
     db = _DB(download=not hosted)
-    srv = MCPServer("riagraph", instructions=HOSTED_INSTRUCTIONS if hosted else INSTRUCTIONS)
+    instructions = INSTRUCTIONS
+    if hosted:
+        instructions = HOSTED_INSTRUCTIONS + ("\nFor a list to load into Clay, Apollo or a spreadsheet, use export_csv: "
+                                              "it returns a download link to give the user." if hosted.export_dir else "")
+    srv = MCPServer("riagraph", instructions=instructions)
     slots = threading.BoundedSemaphore(hosted.max_inflight) if hosted else None
     # free-form SQL and charts may hold at most half the slots, so the fast purpose-built tools always have room
     sql_slots = threading.BoundedSemaphore(max(1, hosted.max_inflight // 2)) if hosted else None
+
+    def hosted_export(cur, query, name=None):
+        from datetime import datetime, timedelta, timezone
+
+        from riagraph import exports
+        if exports.sweep(hosted.export_dir, hosted.export_ttl) >= hosted.export_max_bytes:
+            return {"error": "export storage is full right now; try again in an hour, or install RIAGraph locally "
+                             "for unlimited exports"}
+        path = exports.new_path(hosted.export_dir, name)
+        out = queries.export_csv(cur, query, path=path, max_rows=hosted.export_max_rows)
+        if "error" in out:
+            return out
+        expires = datetime.now(timezone.utc) + timedelta(seconds=hosted.export_ttl)
+        res = {"url": f"{hosted.public_url.rstrip('/')}/exports/{path.name}", "rows": out["rows"],
+               "truncated": out["truncated"], "columns": out["columns"], "as_of": out["as_of"],
+               "expires": expires.isoformat(timespec="minutes")}
+        if out["truncated"]:
+            res["note"] = (f"only the first {hosted.export_max_rows:,} rows: narrow the query, or install RIAGraph "
+                           "locally for no cap")
+        return res
 
     def run(fn, *a, **kw) -> dict[str, Any]:
         if slots is None:
@@ -85,7 +109,7 @@ def build_server(hosted=None):
             except Exception as e:  # noqa: BLE001 - report to the agent instead of failing the call
                 return {"error": f"{type(e).__name__}: {e}"}
         from riagraph import charts, enrich
-        free_form = fn in (queries.sql, charts.make_chart, enrich.mcp_enrich)
+        free_form = fn in (queries.sql, charts.make_chart, enrich.mcp_enrich, hosted_export)
         busy = {"error": "the server is busy; try again in a few seconds"}
         if free_form and not sql_slots.acquire(timeout=hosted.queue_wait):
             return busy
@@ -224,6 +248,15 @@ def build_server(hosted=None):
         return run(en.mcp_enrich, crds=crds, sql=sql, provider=provider, recheck=recheck, fmt=format,
                    all_rows=all_rows, hosted=bool(hosted))
 
+    if hosted and hosted.export_dir:
+        @srv.tool(name="export_csv")
+        def export_csv_link(query: str, name: str | None = None) -> dict[str, Any]:
+            """Save the rows of a read-only DuckDB SELECT as a CSV for Clay, Apollo, Sheets or Excel, and get a
+            download link (up to 50,000 rows; the link works for 24 hours, no login). `name` becomes the file name.
+            Give the user the url as a clickable link. Use it when the user wants a list, export, spreadsheet or file
+            rather than an answer in the chat."""
+            return run(hosted_export, query, name=name)
+
     if hosted:
         srv.db = db
         return srv
@@ -236,7 +269,6 @@ def build_server(hosted=None):
         return run(queries.export_csv, query, name=name)
 
     return srv
-
 
 
 def main():
