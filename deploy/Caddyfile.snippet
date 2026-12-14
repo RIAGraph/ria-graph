@@ -17,3 +17,18 @@ mcp.riagraph.com {
 		respond "RIAGraph MCP server. In Claude: Settings > Connectors > Add custom connector > https://mcp.riagraph.com/mcp" 200
 	}
 }
+
+# riagraph.com one-pager (site/ in the repo; deploy.sh copies it to /opt/riagraph/src/site)
+riagraph.com {
+	root * /opt/riagraph/src/site
+	encode gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Content-Security-Policy "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	}
+	file_server
+}
+www.riagraph.com {
+	redir https://riagraph.com{uri} permanent
+}
