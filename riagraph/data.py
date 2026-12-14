@@ -13,6 +13,7 @@ until the new one is swapped in whole.
 """
 
 import gzip
+import http.client
 import json
 import os
 import shutil
@@ -49,7 +50,7 @@ def _token():
     return next((os.environ[k] for k in ("RIAGRAPH_GH_TOKEN", "GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(k)), None)
 
 
-def _open(url, timeout=60):
+def _open(url, timeout=60, headers=None):
     """Open a release file. With a GitHub token and the default release, go through the API so a private repo works;
     the token is sent to api.github.com only, never along the redirect to file storage."""
     tok = _token()
@@ -62,10 +63,10 @@ def _open(url, timeout=60):
         asset = next((a for a in assets if a["name"] == name), None)
         if asset is None:
             raise FileNotFoundError(f"{name} is not in the latest release")
-        req = urllib.request.Request(asset["url"], headers={**UA, "Accept": "application/octet-stream"})
+        req = urllib.request.Request(asset["url"], headers={**UA, "Accept": "application/octet-stream", **(headers or {})})
         req.add_unredirected_header("Authorization", f"Bearer {tok}")
         return urllib.request.urlopen(req, timeout=timeout)
-    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout)
+    return urllib.request.urlopen(urllib.request.Request(url, headers={**UA, **(headers or {})}), timeout=timeout)
 
 
 def _fetch(url, timeout=30):
@@ -73,9 +74,30 @@ def _fetch(url, timeout=30):
         return r.read()
 
 
-def _get(url, dest):
-    with _open(url) as r, open(dest, "wb") as fh:
-        shutil.copyfileobj(r, fh, 1 << 20)
+def _get(url, dest, tries=6):
+    """Download url to dest. A dropped connection (common on a ~850 MB file) resumes from where it stopped with an
+    HTTP Range request, or starts over if the server ignores Range; gives up after `tries` attempts."""
+    dest = Path(dest)
+    dest.unlink(missing_ok=True)
+    for attempt in range(1, tries + 1):
+        have = dest.stat().st_size if dest.exists() else 0
+        try:
+            with _open(url, headers={"Range": f"bytes={have}-"} if have else None) as r:
+                resumed = have and getattr(r, "status", None) == 206
+                want = r.headers.get("Content-Length")
+                with open(dest, "ab" if resumed else "wb") as fh:
+                    start = fh.tell()
+                    shutil.copyfileobj(r, fh, 1 << 20)
+                    got = fh.tell() - start
+            if want is not None and got < int(want):  # urllib returns a short body without raising
+                raise http.client.IncompleteRead(b"", int(want) - got)
+            return
+        except (OSError, http.client.HTTPException) as e:
+            if attempt == tries:
+                raise OSError(f"download of {url} failed after {tries} tries: {e}") from e
+            print(f"download interrupted ({type(e).__name__}); retrying ({attempt}/{tries - 1})...",
+                  file=sys.stderr, flush=True)
+            time.sleep(min(2 ** attempt, 30))
 
 
 def _base(base_url=None):
@@ -154,6 +176,15 @@ def auto_update():
         pass
 
 
+def ensure_installed():
+    """First run: download the release in the foreground (the shell has nothing to answer from until it is in)."""
+    if os.environ.get("RIAGRAPH_DB") or db_path().exists():
+        return
+    print(f"Downloading the RIAGraph data release to {home()} (first run only, about 900 MB)...",
+          file=sys.stderr, flush=True)
+    update()
+
+
 def connect(path=None):
     """Read-only, with no file or network access from SQL, locked so a query can't turn either back on."""
     config = {"enable_external_access": False}
@@ -178,4 +209,5 @@ def status():
     return {"path": str(p), "installed": True, "as_of": meta.get("as_of"), "built": meta.get("built"),
             "tables": tables, "size_mb": round(p.stat().st_size / 1e6, 1),
             "updating": (home() / "update.lock").exists(),
-            "freshness": "Free release: rebuilt monthly. Daily data is on the hosted tier."}
+            "freshness": ("Free release: rebuilt monthly. A paid hosted version (daily feed, verified emails, API) may "
+                          "come; join the waitlist at https://tally.so/r/PRAZyQ")}

@@ -65,7 +65,9 @@ def test_tools_over_http(db_env):
         assert _result(_call(c, h, "search_firms", {"name": "beta"}))["firms"][0]["crd"] == "200"
         chart = _result(_call(c, h, "chart", {"query": "select name, aum_m from firms order by 2 desc"}))
         assert "ACME WEALTH" in chart["text_chart"] and chart.get("path") is None
-        assert "path" not in _result(_call(c, h, "data_status"))  # no server paths
+        st = _result(_call(c, h, "data_status"))
+        assert "path" not in st  # no server paths
+        assert "tally.so/r/PRAZyQ" in st["freshness"]  # waitlist link reaches claude.ai users
 
 
 def test_unknown_paths_404(db_env):

@@ -137,3 +137,72 @@ def test_private_release_uses_github_token(monkeypatch):
     assert asset.full_url == "https://api.github.com/a/1"
     assert asset.get_header("Accept") == "application/octet-stream"
     assert asset.unredirected_hdrs.get("Authorization") == "Bearer tok" and "Authorization" not in asset.headers
+
+
+def test_cli_query_downloads_on_first_run(setup, capsys):
+    """A new user's first `riagraph query` downloads the release in the foreground instead of crashing."""
+    from riagraph import cli
+    home, _, _ = setup
+    (home / "riagraph.duckdb").unlink()
+    (home / "manifest.json").unlink()
+    cli.main(["query", "select value from _meta where key='as_of'"])
+    out = capsys.readouterr()
+    assert "2026-01-15" in out.out  # the built_db fixture's as_of
+    assert "Downloading" in out.err
+    assert (home / "riagraph.duckdb").exists()
+
+
+def _flaky_server(payload, fail_first=1, ranges=True):
+    """Serves payload; the first `fail_first` requests drop the connection half way. Records each Range header."""
+    import http.server
+    import threading
+    seen = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            rng = self.headers.get("Range")
+            seen.append(rng)
+            start = int(rng.split("=")[1].split("-")[0]) if (rng and ranges) else 0
+            body = payload[start:]
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if len(seen) <= fail_first:
+                self.wfile.write(body[: len(body) // 2])
+                self.wfile.flush()
+                self.connection.close()
+                return
+            self.wfile.write(body)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, seen
+
+
+@pytest.mark.parametrize("ranges", [True, False])
+def test_download_resumes_after_a_dropped_connection(tmp_path, monkeypatch, ranges):
+    """A dropped connection mid-file resumes where it stopped (or restarts if the server ignores Range)."""
+    monkeypatch.setattr(data.time, "sleep", lambda s: None)
+    payload = os.urandom(300_000)
+    srv, seen = _flaky_server(payload, fail_first=2, ranges=ranges)
+    try:
+        dest = tmp_path / "f.part"
+        data._get(f"http://127.0.0.1:{srv.server_port}/f", dest)
+    finally:
+        srv.shutdown()
+    assert dest.read_bytes() == payload
+    assert len(seen) == 3 and seen[0] is None and seen[1] and seen[1].startswith("bytes=")
+
+
+def test_download_gives_up_after_retries(tmp_path, monkeypatch):
+    monkeypatch.setattr(data.time, "sleep", lambda s: None)
+    srv, seen = _flaky_server(os.urandom(10_000), fail_first=99)
+    try:
+        with pytest.raises(OSError):
+            data._get(f"http://127.0.0.1:{srv.server_port}/f", tmp_path / "f.part", tries=3)
+    finally:
+        srv.shutdown()
+    assert len(seen) == 3

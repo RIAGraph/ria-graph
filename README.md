@@ -47,7 +47,7 @@ Then ask things like:
 
 From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph query "select count(*) from firms"`.
 
-**Freshness.** The free release is rebuilt monthly; `data_status` shows its date. Once a day RIAGraph checks the release's small `manifest.json` and, when a newer release is out, downloads it in the background; queries keep answering from the old copy until the new one is swapped in. Set `RIAGRAPH_NO_AUTO_UPDATE=1` to turn this off. A daily feed (moves, new registrations, AUM changes) is on the hosted plan.
+**Freshness.** The free release is rebuilt monthly; `data_status` shows its date. Once a day RIAGraph checks the release's small `manifest.json` and, when a newer release is out, downloads it in the background; queries keep answering from the old copy until the new one is swapped in. Set `RIAGRAPH_NO_AUTO_UPDATE=1` to turn this off. A paid hosted version (daily feed of moves, verified emails, API) may come; [join the waitlist](https://tally.so/r/PRAZyQ) to shape it.
 
 | Tool | What it does |
 |---|---|

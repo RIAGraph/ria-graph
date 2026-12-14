@@ -122,7 +122,8 @@ def build_server(hosted=None):
         """Where the dataset is, its data date (as_of), and whether it is installed."""
         st = data.status()
         if hosted:
-            st = {k: v for k, v in st.items() if k in ("installed", "as_of", "built", "tables", "size_mb")}
+            st = {k: v for k, v in st.items() if k in ("installed", "as_of", "built", "tables", "size_mb",
+                                                       "freshness")}
         return st
 
     if not hosted:

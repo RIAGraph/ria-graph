@@ -116,6 +116,7 @@ def main(argv=None):
         return
     from riagraph import data
     if a.cmd in ("chart", "query", "enrich"):
+        data.ensure_installed()
         data.auto_update()
     if a.cmd == "enrich":
         _enrich(a, ap, data)
