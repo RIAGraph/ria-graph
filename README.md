@@ -2,7 +2,7 @@
 
 # RIAGraph
 
-Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day, plus the wider market around them: family offices, bank trust departments, foundations and endowments, private placements, small-plan brokers, and 1.1 million licensed insurance agents (Florida and Texas). Everything is built from free public filings (SEC, FINRA/IAPD, DOL, IRS, FFIEC, state insurance regulators) with plain Python scripts that you run on your own machine.
+Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day, plus the wider market around them: family offices, bank trust departments, foundations and endowments, private placements, small-plan brokers, and 1.1 million licensed insurance agents (Florida and Texas). Connect it to Claude, or any MCP client, by pasting one URL (`https://mcp.riagraph.com/mcp`), then ask in plain English. There's nothing to install and no key. The data comes from free public filings (SEC, FINRA/IAPD, DOL, IRS, FFIEC, state insurance regulators), and the code that builds it is open source.
 
 It answers questions like:
 - Which advisors changed firms this week, and did they move as a team?
