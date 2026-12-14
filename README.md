@@ -2,7 +2,7 @@
 
 # RIAGraph
 
-Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day. Everything is built from free public filings (SEC, FINRA/IAPD, DOL) with plain Python scripts that you run on your own machine.
+Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day, plus the wider market around them: family offices, bank trust departments, foundations and endowments, private placements, small-plan brokers, and 1.1 million licensed insurance agents (Florida and Texas). Everything is built from free public filings (SEC, FINRA/IAPD, DOL, IRS, FFIEC, state insurance regulators) with plain Python scripts that you run on your own machine.
 
 It answers questions like:
 - Which advisors changed firms this week, and did they move as a team?
@@ -10,6 +10,8 @@ It answers questions like:
 - Which custodian, private-fund administrator or wrap sponsor does a firm use?
 - How fast is a firm growing once market returns are taken out, compared with its peers?
 - What's in a firm's 13F, and which ETF families does it hold?
+- Which foundations pay an outside investment manager, and which RIA is it?
+- Which advisors also hold an insurance license, and which carriers appoint them?
 - What is a given advisor's work email? `enrich` returns the address the firm printed in its SEC brochure, or looks it up with **your own [Hunter](https://hunter.io) account** (free plan works). In a 20-rep test at small RIAs with no published email, Hunter found 19.
 
 <p align="center"><img src="docs/demo.png" alt="Claude answering 'Which Colorado RIAs over $1B gained a team of advisors this year?' with one RIAGraph team_moves call: a table of receiving firms, where each team came from, size, month and office" width="760"></p>
@@ -17,7 +19,15 @@ It answers questions like:
 
 ## Use it from an agent (no setup)
 
-RIAGraph ships as an MCP server. Your agent gets tools like `search_firms`, `firm_profile`, `person_profile`, `recent_events` and read-only SQL over the whole dataset. The first call downloads the monthly data release (about 350 MB) to `~/.riagraph/`. Everything after that runs locally and offline. You need [uv](https://docs.astral.sh/uv/).
+RIAGraph ships as an MCP server. Your agent gets tools like `search_firms`, `firm_profile`, `person_profile`, `recent_events` and read-only SQL over the whole dataset.
+
+**Hosted, nothing to install.** In claude.ai (or Claude Desktop) open Settings → Connectors → Add custom connector and paste:
+```
+https://mcp.riagraph.com/mcp
+```
+Any MCP client that speaks streamable HTTP can use the same URL; for Claude Code: `claude mcp add --transport http riagraph https://mcp.riagraph.com/mcp`. The hosted server is free and needs no key. It leaves out `export_csv` and `update_data`, and its `enrich` returns brochure emails only.
+
+**Local install** (adds CSV export, and `enrich` with your own Hunter or Apollo key). The first call downloads the monthly data release (about 900 MB) to `~/.riagraph/`. Everything after that runs locally and offline. You need [uv](https://docs.astral.sh/uv/).
 
 **Claude Code**
 ```sh
@@ -49,7 +59,7 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 | `chart` | Charts any read-only query: returns a text chart for the chat and opens an interactive chart in the browser |
 | `export_csv` | Saves every row of a query as a CSV file, for Clay, Apollo, Sheets or Excel |
 | `enrich` | Work emails for chosen reps: brochure emails, the firm's email format, then your own Hunter or Apollo key; saves an import-ready CSV |
-| `describe_tables` / `sql` | Schema and units of all 34 tables, then read-only DuckDB SQL |
+| `describe_tables` / `sql` | Schema and units of every table, then read-only DuckDB SQL |
 | `data_status` / `update_data` | Dataset date and location; download the latest release |
 
 To use a release you built yourself, set `RIAGRAPH_DB=/path/to/riagraph.duckdb`.

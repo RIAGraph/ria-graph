@@ -128,7 +128,7 @@ def build_server(hosted=None):
     if not hosted:
         @srv.tool()
         def update_data() -> dict[str, Any]:
-            """Download the latest monthly release (a few hundred MB). Run when data_status shows it is missing or
+            """Download the latest monthly release (about 900 MB compressed). Run when data_status shows it is missing or
             old."""
             db.reset()
             try:
