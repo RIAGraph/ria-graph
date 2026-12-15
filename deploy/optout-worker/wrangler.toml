@@ -1,0 +1,9 @@
+name = "riagraph-optout"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+OPTOUT_URL = "https://mcp.riagraph.com/optout"
+# FORWARD_TO = "a verified Email Routing destination address"  (set once Christian picks one)
+
+# secret: npx wrangler secret put OPTOUT_SECRET   (same value as RIAGRAPH_OPTOUT_SECRET in /etc/riagraph/optout.env)
