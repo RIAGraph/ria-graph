@@ -36,7 +36,8 @@ monthly release (the 3rd).
 - [x] monthly merge step in fin-leads `scripts/riagraph_monthly.sh`
 - [x] README + site + deploy/README
 - [x] gates, deploy, live test with secret (2026-12-15: POST 200, optout.sh scrubbed + swapped in 13 s, healthy)
-- [ ] Worker live: nameservers → Cloudflare, Email Routing on, `wrangler login`, secret, deploy, real email test; then deploy site line
+- [x] Worker live 2026-12-15: DNS on Cloudflare, Email Routing on, rule optout@ → worker `riagraph-optout`, real Gmail test (reply received, Slack posted, applied 15:35); site line deployed
+- [ ] FORWARD_TO: Christian to pick a human address (verify in Email Routing → Destination addresses), set in wrangler.toml, redeploy
 
 **Change from design:** the Worker removes the sender only when DMARC/DKIM/SPF prove the mail came from their domain
 (Cloudflare also refuses replies without DMARC). Unverified mail is only forwarded to FORWARD_TO.
