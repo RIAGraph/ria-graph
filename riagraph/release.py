@@ -25,6 +25,7 @@ from pathlib import Path
 import duckdb
 
 from riagraph import emails
+from riagraph.data import sha256_file
 from riagraph.websites import adv_websites, pick_website
 
 ID_RE = re.compile(r"(^|_)(crd|cik|zip|ein|cusip|phone|accession|ack_id|plan_num|sec_number|fund_id|team_id|"
@@ -511,6 +512,7 @@ def build(data_root, out_dir, log=print, ship_emails=False, optout=OPTOUT, ship_
     with open(db, "rb") as src, gzip.open(out_dir / "riagraph.duckdb.gz", "wb", compresslevel=6) as dst:
         shutil.copyfileobj(src, dst, 1 << 20)
     manifest = {"as_of": as_of, "built": _now(), "size_bytes": db.stat().st_size,
+                "sha256_gz": sha256_file(out_dir / "riagraph.duckdb.gz"),
                 "tables": {n: {"rows": counts[n], "source": sources[n]} for n in sources}, "skipped": skipped,
                 "withheld": withheld, "optout_entries": len(optout_set)}
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))

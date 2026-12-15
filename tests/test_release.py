@@ -373,3 +373,10 @@ def test_scrub_cli(tmp_path, capsys):
     assert out == {"deleted": {"brochure_emails": 1, "producer_contacts": 1}, "hashes": 1, "db": str(db)}
     with pytest.raises(SystemExit):
         cli.main(["release", "scrub", str(db)])  # needs an explicit list: never guesses which one
+
+
+def test_manifest_has_checksum_of_the_upload(built_db):
+    import hashlib
+    man = json.loads((built_db.parent / "manifest.json").read_text())
+    gz = (built_db.parent / "riagraph.duckdb.gz").read_bytes()
+    assert man["sha256_gz"] == hashlib.sha256(gz).hexdigest()

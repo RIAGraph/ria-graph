@@ -14,6 +14,10 @@ curl -fsSL -m 60 -o "$T/manifest.json" "$U/manifest.json" || fail "can't fetch t
 new=$(jq -r .built "$T/manifest.json"); cur=$(jq -r .built "$D/manifest.json" 2>/dev/null || echo "")
 [[ "$new" > "$cur" ]] || exit 0
 curl -fsSL -m 1800 -o "$T/riagraph.duckdb.gz" "$U/riagraph.duckdb.gz" || fail "download"
+# the manifest names the upload's sha256 (releases from 2027-01 on): a corrupt or swapped file never goes live
+want=$(jq -r '.sha256_gz // empty' "$T/manifest.json")
+[ -n "$want" ] || fail "release manifest has no sha256_gz"
+echo "$want  $T/riagraph.duckdb.gz" | sha256sum -c --quiet - || fail "download failed its sha256 check"
 gunzip "$T/riagraph.duckdb.gz" || fail "gunzip"
 # opt-outs received since the release was built (POST /optout -> requests.txt): scrub them before swap-in
 if [ -s /opt/riagraph/optout/requests.txt ]; then

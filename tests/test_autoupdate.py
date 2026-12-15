@@ -206,3 +206,36 @@ def test_download_gives_up_after_retries(tmp_path, monkeypatch):
     finally:
         srv.shutdown()
     assert len(seen) == 3
+
+
+def _with_sha(srv, sha=None):
+    import hashlib
+    m = json.loads((srv / "manifest.json").read_text())
+    m["sha256_gz"] = sha or hashlib.sha256((srv / "riagraph.duckdb.gz").read_bytes()).hexdigest()
+    (srv / "manifest.json").write_text(json.dumps(m))
+
+
+def test_update_checks_the_download_checksum(setup):
+    home, srv, _ = setup
+    _with_sha(srv)
+    assert data.update()["as_of"] == "2026-02-15"
+
+
+def test_update_refuses_a_file_that_does_not_match(setup):
+    home, srv, _ = setup
+    before = (home / "riagraph.duckdb").read_bytes()
+    _with_sha(srv, "0" * 64)
+    with pytest.raises(OSError, match="checksum"):
+        data.update()
+    assert (home / "riagraph.duckdb").read_bytes() == before  # old copy untouched
+    assert json.loads((home / "manifest.json").read_text())["as_of"] == "2026-01-15"
+    assert not list(home.glob("*.part"))
+
+
+def test_cli_update_reports_a_bad_checksum_without_a_traceback(setup):
+    from riagraph import cli
+    _, srv, _ = setup
+    _with_sha(srv, "0" * 64)
+    with pytest.raises(SystemExit) as e:
+        cli.main(["data", "update"])
+    assert "checksum" in str(e.value.code)

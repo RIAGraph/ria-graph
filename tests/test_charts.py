@@ -164,3 +164,12 @@ def test_axis_format():
     assert charts._axis_format([{"v": 0.05}, {"v": -0.6}], "organic_pct_median") == ".1~%"
     assert charts._axis_format([{"v": 0.05}], "beta") == ",~g"
     assert charts._axis_format([{"v": 450}], "firms") == ",~g"
+
+
+def test_html_chart_pins_scripts_with_integrity():
+    page = charts.html_chart([{"a": "x", "b": 1}], "a", "b", "hbar", as_of="x")
+    tags = re.findall(r"<script src=[^>]*>", page)
+    assert len(tags) == 3
+    for t in tags:
+        assert re.search(r'src="https://cdn\.jsdelivr\.net/npm/vega(-lite|-embed)?@\d+\.\d+\.\d+/build/[\w.-]+\.min\.js"', t)
+        assert re.search(r'integrity="sha384-[A-Za-z0-9+/=]{64}"', t) and 'crossorigin="anonymous"' in t

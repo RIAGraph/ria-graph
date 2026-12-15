@@ -13,6 +13,7 @@ until the new one is swapped in whole.
 """
 
 import gzip
+import hashlib
 import http.client
 import json
 import os
@@ -100,6 +101,14 @@ def _get(url, dest, tries=6):
             time.sleep(min(2 ** attempt, 30))
 
 
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while b := f.read(1 << 20):
+            h.update(b)
+    return h.hexdigest()
+
+
 def _base(base_url=None):
     return (base_url or os.environ.get("RIAGRAPH_RELEASE_URL") or RELEASE_URL).rstrip("/")
 
@@ -127,6 +136,9 @@ def update(base_url=None):
     try:
         _get(f"{base}/manifest.json", h / "manifest.json.part")
         _get(f"{base}/riagraph.duckdb.gz", tmp_gz)
+        want = json.loads((h / "manifest.json.part").read_text()).get("sha256_gz")
+        if want and sha256_file(tmp_gz) != want:  # releases before 2027-01 have no checksum
+            raise OSError("download failed its checksum check (corrupt or altered file); the old copy is unchanged")
         with gzip.open(tmp_gz, "rb") as src, open(tmp_db, "wb") as dst:
             shutil.copyfileobj(src, dst, 1 << 20)
         os.replace(tmp_db, h / "riagraph.duckdb")

@@ -195,3 +195,16 @@ def test_mcp_export_csv_tool(built_db, tmp_path, monkeypatch):
     res = asyncio.run(go())
     assert not res.is_error and res.structured_content["rows"] == 2
     assert open(res.structured_content["path"]).readline().strip() == "crd,name"
+
+
+def test_export_csv_neutralizes_spreadsheet_formulas(built_db, tmp_path):
+    """Filer text that starts like a formula must not run when the CSV is opened in Excel or Sheets."""
+    import csv
+    con = data.connect(built_db)
+    sql = ("select * from (values ('=HYPERLINK(\"http://x\")'), ('+1 555'), ('-cmd'), ('@SUM(A1)'), "
+           "(chr(9) || '=x'), (chr(13) || '=x'), ('plain'), ('a=b')) t(s)")
+    out = queries.export_csv(con, sql, path=tmp_path / "f.csv")
+    vals = [r[0] for r in list(csv.reader(open(out["path"], newline="")))[1:]]
+    assert vals == ["'=HYPERLINK(\"http://x\")", "'+1 555", "'-cmd", "'@SUM(A1)", "'\t=x", "'\r=x", "plain", "a=b"]
+    nums = list(csv.reader(open(queries.export_csv(con, "select -5 n, -1.5 d", path=tmp_path / "n.csv")["path"])))
+    assert nums[1] == ["-5", "-1.5"]  # real numbers stay numbers

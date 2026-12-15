@@ -251,3 +251,11 @@ def test_mcp_enrich_hosted_no_guesses_no_provider_no_file(tmp_path, monkeypatch)
     assert not (tmp_path / "home" / "exports").exists()
     _, res = _mcp(tmp_path, monkeypatch, {"crds": ["2"], "provider": "hunter"}, limits)
     assert "install RIAGraph locally" in res.structured_content["error"]
+
+
+def test_write_csv_neutralizes_formulas():
+    import io
+    buf = io.StringIO()
+    enrich.write_csv([{"crd": "1", "first": "=cmd()", "last": "@x", "firm_name": "+Acme"}], "plain", stream=buf)
+    got = _read(buf)[0]
+    assert (got["first"], got["last"], got["firm_name"]) == ("'=cmd()", "'@x", "'+Acme")

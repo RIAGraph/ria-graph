@@ -15,6 +15,7 @@ from collections import Counter
 
 from riagraph import emails, names
 from riagraph.emails import _host
+from riagraph.queries import csv_cell
 
 COLUMNS = ["crd", "first", "last", "firm_crd", "firm_name", "domain", "other_firm_crds", "email", "guessed_email",
            "method", "pattern", "evidence", "confidence", "source_url"]
@@ -185,7 +186,7 @@ def write_csv(rows, fmt="plain", path=None, stream=None, all_rows=False):
     try:
         w = csv.writer(fh)
         w.writerow([h for h, _ in cols])
-        w.writerows([("" if r.get(k) is None else r.get(k, "")) for _, k in cols] for r in keep)
+        w.writerows([csv_cell(r.get(k)) for _, k in cols] for r in keep)
     finally:
         if path:
             fh.close()

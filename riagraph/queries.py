@@ -76,6 +76,18 @@ def sql(con, query, limit=200):
 
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_cell(v):
+    """A CSV cell. Text that a spreadsheet would read as a formula (filer-supplied names, URLs, notes) gets a leading
+    apostrophe, so opening the export in Excel or Sheets can't run it (OWASP CSV injection). Numbers stay numbers."""
+    if v is None:
+        return ""
+    v = _clean(v)
+    return "'" + v if isinstance(v, str) and v.startswith(_FORMULA_START) else v
+
+
 def _write_csv(fh, names, cur, max_rows=None):
     """Write the rows; with max_rows, stop there. Returns (rows written, whether rows were left out)."""
     w = csv.writer(fh)
@@ -83,9 +95,9 @@ def _write_csv(fh, names, cur, max_rows=None):
     n = 0
     while batch := cur.fetchmany(10_000 if max_rows is None else max(1, min(10_000, max_rows + 1 - n))):
         if max_rows is not None and n + len(batch) > max_rows:
-            w.writerows(["" if v is None else _clean(v) for v in r] for r in batch[: max_rows - n])
+            w.writerows([csv_cell(v) for v in r] for r in batch[: max_rows - n])
             return max_rows, True
-        w.writerows(["" if v is None else _clean(v) for v in r] for r in batch)
+        w.writerows([csv_cell(v) for v in r] for r in batch)
         n += len(batch)
     return n, False
 

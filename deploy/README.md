@@ -20,7 +20,7 @@ then `chown root:root`, `chmod 644`), and once DNS points at the box append `dep
 | Time per query | 20 s, then interrupted | `RIAGRAPH_QUERY_TIMEOUT` |
 | Rate | 60/min per MCP session (burst 20), 600/min per client IP (burst 120) | `RIAGRAPH_*_PER_MIN` |
 | Request size | 256 KB | Caddy + app |
-| Exposure | port bound to 127.0.0.1; Caddy forwards only `/mcp`, `/health`, `/exports/*`; read-only root and data; non-root; all capabilities dropped | `compose.yml` |
+| Exposure | port bound to 127.0.0.1; Caddy forwards only `/mcp`, `/health`, `/exports/*`, `/optout`; read-only root and data; non-root; all capabilities dropped | `compose.yml` |
 
 New MCP clients don't send a session id, so for them the per-IP limit applies. claude.ai traffic arrives from Anthropic's
 IPs, which is why the IP limit is loose and the box-wide caps above are the real fail-safe.

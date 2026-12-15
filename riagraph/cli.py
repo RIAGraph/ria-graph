@@ -130,6 +130,8 @@ def main(argv=None):
                 out = data.update_if_newer() if a.if_newer else data.update()
             except data.UpdateBusy as e:
                 out = {"updated": False, "reason": str(e)}
+            except OSError as e:  # network failure or a download that failed its checksum: a message, not a traceback
+                sys.exit(f"riagraph: {e}")
     elif a.cmd == "chart":
         from riagraph import charts
         con = data.connect()
