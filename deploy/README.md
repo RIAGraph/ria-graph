@@ -32,6 +32,22 @@ The hosted `export_csv` tool (on only when `RIAGRAPH_EXPORT_DIR` is set) writes 
 Caps: 50,000 rows per export, links expire after 24 h, 2 GB total (past that, new exports are refused until old ones expire), 10 exports per hour per session.
 Code: `riagraph/exports.py`, route in `riagraph/hosted.py`. Unknown or expired names return 404.
 
+## Opt-outs (optout@riagraph.com)
+Plan: `docs/plans/2026-12-15-optout-email.md`. Mail to optout@riagraph.com goes to the Cloudflare Email Worker
+`deploy/optout-worker/` (tests: `cd deploy/optout-worker && node --test test/`; deploy: `npx wrangler deploy` there).
+When DMARC/DKIM/SPF prove the mail came from the sender's own domain, it POSTs the address to `/optout`, replies, and
+forwards anything asking for more (other addresses, a whole firm, legal words, long text) to `FORWARD_TO`.
+Unverified mail is never acted on: it only goes to `FORWARD_TO`.
+- `/optout` is on only when `RIAGRAPH_OPTOUT_DIR` (compose) and `RIAGRAPH_OPTOUT_SECRET` (`/etc/riagraph/optout.env`,
+  root 600, never in the repo; same value as the Worker secret `OPTOUT_SECRET`) are set. It stores sha256 hashes in
+  `/opt/riagraph/optout/requests.txt` and masked lines (`j***@firm.com`) in `log.txt`, never an address.
+- `optout.sh` (cron, every 5 min) posts new masked lines to Slack, and when there are unapplied hashes, scrubs a copy of
+  the live file (`riagraph release scrub`), smoke-tests it and swaps it in (rollback like refresh). State lives in
+  `/var/lib/riagraph/optout.{applied,snapshot,log.offset}`. `refresh.sh` scrubs every new monthly release before swap-in;
+  both share `/run/riagraph-swap.lock`. The Mac's monthly job merges `requests.txt` into `riagraph/data/email_optout.txt`.
+- Rotate the secret: new value in `/etc/riagraph/optout.env`, `docker compose up -d` (deploy.sh), then
+  `ssh nightly-runner sudo cat /etc/riagraph/optout.env | sed -n 's/^RIAGRAPH_OPTOUT_SECRET=//p' | npx wrangler secret put OPTOUT_SECRET`.
+
 ## Monitoring and alerts
 - `curl -s 127.0.0.1:8095/stats` on the box: requests, 5xx, 429s, sessions, p50/p95 per tool, data date.
 - Logs: `sudo docker logs riagraph-mcp` (one JSON line per request; clients/sessions are daily-salted hashes, no IPs).

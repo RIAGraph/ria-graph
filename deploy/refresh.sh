@@ -8,12 +8,21 @@ trap 'rc=$?; [ -n "${HC_REFRESH:-}" ] && curl -fsS -m 10 --retry 3 -o /dev/null 
 D=/opt/riagraph/data; T=/opt/riagraph/staging; A=/usr/local/lib/riagraph/alert.sh
 U=${RIAGRAPH_RELEASE_URL:-https://github.com/RIAGraph/ria-graph/releases/latest/download}
 fail() { $A "refresh failed: $*"; exit 1; }
+exec 9>/run/riagraph-swap.lock; flock -w 600 9 || fail "swap lock held for 10 min (optout.sh stuck?)"
 mkdir -p "$T"; rm -f "$T"/*
 curl -fsSL -m 60 -o "$T/manifest.json" "$U/manifest.json" || fail "can't fetch the release manifest (repo private or GitHub down)"
 new=$(jq -r .built "$T/manifest.json"); cur=$(jq -r .built "$D/manifest.json" 2>/dev/null || echo "")
 [[ "$new" > "$cur" ]] || exit 0
 curl -fsSL -m 1800 -o "$T/riagraph.duckdb.gz" "$U/riagraph.duckdb.gz" || fail "download"
 gunzip "$T/riagraph.duckdb.gz" || fail "gunzip"
+# opt-outs received since the release was built (POST /optout -> requests.txt): scrub them before swap-in
+if [ -s /opt/riagraph/optout/requests.txt ]; then
+  cp /opt/riagraph/optout/requests.txt /var/lib/riagraph/optout.snapshot
+  cp /var/lib/riagraph/optout.snapshot "$T/requests.txt"
+  docker run --rm --network none -v "$T:/data:rw" riagraph-mcp:latest \
+    riagraph release scrub /data/riagraph.duckdb --optout-file /data/requests.txt >/dev/null || fail "opt-out scrub"
+  rm -f "$T/requests.txt"
+fi
 chmod 644 "$T/riagraph.duckdb"
 firms=$(docker run --rm --network none -v "$T:/data:ro" -e RIAGRAPH_DB=/data/riagraph.duckdb riagraph-mcp:latest \
   riagraph query "select (select count(*) from firms) n, (select value from _meta where key='as_of') as_of" \
@@ -24,6 +33,7 @@ mv -f "$T/riagraph.duckdb" "$D/riagraph.duckdb"          # same filesystem: atom
 sleep 10
 if curl -fsS -m 10 http://127.0.0.1:8095/health | jq -e '.ok' >/dev/null; then
   cp "$T/manifest.json" "$D/manifest.json"
+  [ -f /var/lib/riagraph/optout.snapshot ] && cp /var/lib/riagraph/optout.snapshot /var/lib/riagraph/optout.applied
   $A "updated data to $(jq -r .as_of "$D/manifest.json") ($firms firms)"
 else
   mv -f "$D/riagraph.duckdb.prev" "$D/riagraph.duckdb"

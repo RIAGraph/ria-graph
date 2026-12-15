@@ -4,7 +4,7 @@ mcp.riagraph.com {
 	request_body {
 		max_size 256KB
 	}
-	@app path /mcp /mcp/ /health /exports/*
+	@app path /mcp /mcp/ /health /exports/* /optout
 	handle @app {
 		reverse_proxy 127.0.0.1:8095 {
 			flush_interval -1
