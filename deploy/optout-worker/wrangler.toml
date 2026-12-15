@@ -1,6 +1,7 @@
 name = "riagraph-optout"
 main = "index.js"
 compatibility_date = "2026-12-01"
+workers_dev = false   # email only: no public URL
 
 [vars]
 OPTOUT_URL = "https://mcp.riagraph.com/optout"
