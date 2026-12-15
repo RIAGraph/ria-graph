@@ -1,1 +1,3 @@
 # sha256 of a lowercased email or @domain; add with: riagraph release optout ADDRESS
+b9a1cac97da469837904dfbb814f30930ededb6059a38f9bda1d25ee34fef826
+c1059b782a6a356156927c6aa9ba4c252c376651ce6bb6aeaefc9a1e318bd7c5
