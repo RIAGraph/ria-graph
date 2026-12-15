@@ -5,6 +5,7 @@ workers_dev = false   # email only: no public URL
 
 [vars]
 OPTOUT_URL = "https://mcp.riagraph.com/optout"
-# FORWARD_TO = "a verified Email Routing destination address"  (set once Christian picks one)
 
-# secret: npx wrangler secret put OPTOUT_SECRET   (same value as RIAGRAPH_OPTOUT_SECRET in /etc/riagraph/optout.env)
+# secrets (not in the repo):
+#   npx wrangler secret put FORWARD_TO      a verified Email Routing destination for mail that needs a person
+#   npx wrangler secret put OPTOUT_SECRET   (same value as RIAGRAPH_OPTOUT_SECRET in /etc/riagraph/optout.env)
