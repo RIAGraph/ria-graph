@@ -19,7 +19,7 @@ gunzip "$T/riagraph.duckdb.gz" || fail "gunzip"
 if [ -s /opt/riagraph/optout/requests.txt ]; then
   cp /opt/riagraph/optout/requests.txt /var/lib/riagraph/optout.snapshot
   cp /var/lib/riagraph/optout.snapshot "$T/requests.txt"
-  docker run --rm --network none -v "$T:/data:rw" riagraph-mcp:latest \
+  docker run --rm --network none --user 0:0 --cap-drop ALL -v "$T:/data:rw" riagraph-mcp:latest \
     riagraph release scrub /data/riagraph.duckdb --optout-file /data/requests.txt >/dev/null || fail "opt-out scrub"
   rm -f "$T/requests.txt"
 fi

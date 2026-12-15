@@ -26,7 +26,7 @@ cp "$O/requests.txt" /var/lib/riagraph/optout.snapshot
 mkdir -p "$T"; rm -f "$T"/*
 cp "$D/riagraph.duckdb" "$T/riagraph.duckdb" || fail "copy"
 cp /var/lib/riagraph/optout.snapshot "$T/requests.txt"
-out=$(docker run --rm --network none -v "$T:/data:rw" riagraph-mcp:latest \
+out=$(docker run --rm --network none --user 0:0 --cap-drop ALL -v "$T:/data:rw" riagraph-mcp:latest \
   riagraph release scrub /data/riagraph.duckdb --optout-file /data/requests.txt) || fail "scrub: $out"
 firms=$(docker run --rm --network none -v "$T:/data:ro" -e RIAGRAPH_DB=/data/riagraph.duckdb riagraph-mcp:latest \
   riagraph query "select count(*) n from firms" | jq -r '.rows[0].n') || fail "smoke test could not read the scrubbed file"
