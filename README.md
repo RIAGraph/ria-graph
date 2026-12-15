@@ -221,7 +221,7 @@ Only the tables and columns listed in `riagraph/release.py` (`TABLES`) are shipp
 
 Emails in a release come from two public sources. The first is the addresses firms print in their own Form ADV Part 2A brochures (`scripts/brochure_emails.py`, table `brochure_emails`, with the source brochure and its date). That table ships only with `riagraph release build --ship-emails`. Free-mail, regulator and third-party addresses are left out, and so is anyone on the opt-out list.
 
-`producer_contacts` (work emails, business phones and business addresses that Florida publishes for every agent it licenses, `scripts/producers.py`) has its own gate, `--ship-contacts`, which stays off until the legal review clears regulator-filed emails. Free-mail emails and mailing addresses never ship; the opt-out list applies here too. To keep an address (or a whole domain) out of every future release:
+`producer_contacts` (work emails, business phones and business addresses that Florida publishes for every agent it licenses, `scripts/producers.py`) has its own gate, `--ship-contacts`, which stays off until the legal review clears regulator-filed emails. Free-mail emails and mailing addresses never ship; the opt-out list applies here too. Anyone can remove their own address by emailing **optout@riagraph.com** from it: it is gone from the hosted service within minutes and from the downloadable data with the next monthly release (how it works: `deploy/README.md`, "Opt-outs"). To keep an address (or a whole domain) out of every future release yourself:
 
 ```sh
 .venv/bin/riagraph release optout someone@firm.com     # or @firm.com; stores only a sha256 hash in riagraph/data/email_optout.txt

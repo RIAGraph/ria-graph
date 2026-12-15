@@ -25,3 +25,8 @@ def test_no_third_party_scripts_or_styles():
 def test_images_have_alt_and_size():
     for tag in re.findall(r"<img[^>]+>", HTML):
         assert 'alt="' in tag and 'width="' in tag and 'height="' in tag, tag
+
+
+def test_optout_contact():
+    assert 'href="mailto:optout@riagraph.com"' in HTML
+    assert "within minutes" in HTML and "next monthly release" in HTML

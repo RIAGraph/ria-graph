@@ -29,10 +29,14 @@ monthly release (the 3rd).
 **Not doing:** auto-removing other people's addresses or whole domains (forwarded to a person instead).
 
 ## Plan (test-first)
-- [ ] `release.scrub(db, hashes)` + `riagraph release scrub DB --optout-file F` (tests)
-- [ ] `/optout` route in hosted.py + Limits fields (tests)
-- [ ] Worker classify + reply builder as pure functions (node --test), handler wiring
-- [ ] deploy: optout.sh, refresh.sh scrub step, cron, compose volume/env_file, Caddy path, deploy.sh mkdir
-- [ ] monthly merge step in fin-leads `scripts/riagraph_monthly.sh`
-- [ ] README + site + deploy/README
-- [ ] gates, deploy, live test (POST with secret; email once Worker is up)
+- [x] `release.scrub(db, hashes)` + `riagraph release scrub DB --optout-file F` (tests)
+- [x] `/optout` route in hosted.py + Limits fields (tests)
+- [x] Worker classify + reply builder as pure functions (node --test), handler wiring
+- [x] deploy: optout.sh, refresh.sh scrub step, cron, compose volume/env_file, Caddy path, deploy.sh mkdir
+- [x] monthly merge step in fin-leads `scripts/riagraph_monthly.sh`
+- [x] README + site + deploy/README
+- [x] gates, deploy, live test with secret (2026-12-15: POST 200, optout.sh scrubbed + swapped in 13 s, healthy)
+- [ ] Worker live: nameservers → Cloudflare, Email Routing on, `wrangler login`, secret, deploy, real email test; then deploy site line
+
+**Change from design:** the Worker removes the sender only when DMARC/DKIM/SPF prove the mail came from their domain
+(Cloudflare also refuses replies without DMARC). Unverified mail is only forwarded to FORWARD_TO.
