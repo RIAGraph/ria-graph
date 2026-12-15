@@ -10,6 +10,7 @@
   riagraph release build [--data data] [--out data/release/<date>] [--ship-emails] [--ship-contacts]   build a release
   riagraph release optout EMAIL|@DOMAIN   keep an address (or a whole domain) out of every future release
   riagraph release check DIR [--against manifest|url]   stop a broken build from shipping (exit 1 + reasons)
+  riagraph release scrub DB --optout-file F   delete opted-out rows from a built database in place
 """
 
 import argparse
@@ -93,9 +94,9 @@ def main(argv=None):
     c.add_argument("--title")
     c.add_argument("--no-open", action="store_true", help="write the HTML file but don't open the browser")
     r = sub.add_parser("release")
-    r.add_argument("action", choices=["build", "check", "optout"])
+    r.add_argument("action", choices=["build", "check", "optout", "scrub"])
     r.add_argument("dir", nargs="?", help="check: the built release directory (holds manifest.json); "
-                                          "optout: the email or @domain")
+                                          "optout: the email or @domain; scrub: the .duckdb file")
     r.add_argument("--data", default="data")
     r.add_argument("--out")
     r.add_argument("--against", help="check: manifest file or URL to compare with (default: the published release)")
@@ -165,6 +166,12 @@ def main(argv=None):
                     fh.write("# sha256 of a lowercased email or @domain; add with: riagraph release optout ADDRESS\n")
                 fh.write(h + "\n")
         out = {"added": h not in have, "hash": h, "file": str(path)}
+    elif a.action == "scrub":
+        from riagraph import emails, release
+        if not a.dir or not a.optout_file:
+            ap.error("release scrub needs the .duckdb file and --optout-file")
+        hashes = emails.read_optout(Path(a.optout_file))
+        out = {"deleted": release.scrub(a.dir, hashes), "hashes": len(hashes), "db": a.dir}
     elif a.action == "check":
         from riagraph import release
         against = a.against or f"{data._base()}/manifest.json"

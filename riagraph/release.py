@@ -517,6 +517,33 @@ def build(data_root, out_dir, log=print, ship_emails=False, optout=OPTOUT, ship_
     return manifest
 
 
+def scrub(db, hashes):
+    """Delete opted-out rows from a built release in place: every table with an email column, where the address or
+    its @domain hashes into `hashes` (see emails.optout_hash). Returns {table: rows deleted}; keeps _tables in step."""
+    if not hashes:
+        return {}
+    con = duckdb.connect(str(db))
+    try:
+        con.execute("create temp table _optout(h varchar)")
+        con.executemany("insert into _optout values (?)", [[h] for h in hashes])
+        tables = [r[0] for r in con.execute(
+            "select table_name from information_schema.columns where column_name = 'email' "
+            "and table_schema = 'main' and table_name not like '\\_%' escape '\\' order by table_name").fetchall()]
+        e = "lower(trim(email))"
+        out = {}
+        for t in tables:
+            out[t] = con.execute(
+                f"delete from {_q(t)} where email is not null and (sha256({e}) in (select h from _optout) "
+                f"or sha256('@' || split_part({e}, '@', 2)) in (select h from _optout))").fetchone()[0]
+            if out[t] and con.execute("select count(*) from information_schema.tables "
+                                      "where table_name = '_tables'").fetchone()[0]:
+                con.execute(f"update _tables set rows = (select count(*) from {_q(t)}) where name = ?", [t])
+        con.execute("checkpoint")
+        return out
+    finally:
+        con.close()
+
+
 MAX_DROP = 0.2  # a table losing more rows than this since the last release means a source broke
 
 

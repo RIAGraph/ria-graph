@@ -2,6 +2,9 @@
 
   /mcp     the MCP endpoint (streamable HTTP)
   /exports/<id>-<name>.csv   a CSV made by export_csv (unguessable link, lasts 24 h); only with RIAGRAPH_EXPORT_DIR
+  /optout  POST {"email", "needs_human"} from the optout@riagraph.com email Worker, with Authorization: Bearer
+           $RIAGRAPH_OPTOUT_SECRET; appends the address's sha256 to RIAGRAPH_OPTOUT_DIR/requests.txt (deploy/optout.sh
+           scrubs the live data from it) and a masked line to log.txt. Off unless both are set. No address is stored.
   /health  200 when a real query against the data works, else 503 (for the watchdog and uptime checks)
   /stats   counts, errors, 429s, p50/p95 per tool, data date. Loopback only, never through the proxy.
 
@@ -20,9 +23,11 @@ as salted hashes (the salt changes daily and lives only in memory), so no raw IP
 
 import asyncio
 import hashlib
+import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -62,6 +67,9 @@ class Limits:
     export_ttl: float = 24 * 3600
     export_max_bytes: int = 2 * 1024**3
     export_per_hour: float = 10
+    # POST /optout from the email Worker; off unless both are set
+    optout_dir: str | None = None
+    optout_secret: str | None = None
 
     @classmethod
     def from_env(cls):
@@ -74,7 +82,17 @@ class Limits:
                    export_max_rows=_env("RIAGRAPH_EXPORT_MAX_ROWS", 50_000, int),
                    export_ttl=_env("RIAGRAPH_EXPORT_TTL", 24 * 3600),
                    export_max_bytes=_env("RIAGRAPH_EXPORT_MAX_BYTES", 2 * 1024**3, int),
-                   export_per_hour=_env("RIAGRAPH_EXPORT_PER_HOUR", 10))
+                   export_per_hour=_env("RIAGRAPH_EXPORT_PER_HOUR", 10),
+                   optout_dir=os.environ.get("RIAGRAPH_OPTOUT_DIR") or None,
+                   optout_secret=os.environ.get("RIAGRAPH_OPTOUT_SECRET") or None)
+
+
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$")
+
+
+def mask_email(email):
+    local, domain = email.split("@", 1)
+    return f"{local[:1]}***@{domain}"
 
 
 class Buckets:
@@ -164,6 +182,7 @@ class HostedApp:
         self.session_buckets = Buckets(limits.session_per_min, limits.session_burst)
         self.export_buckets = Buckets(limits.export_per_hour / 60, limits.export_per_hour)
         self.hash = _Hasher()
+        self.optout_lock = threading.Lock()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
@@ -182,6 +201,10 @@ class HostedApp:
             return await _send_json(send, 200, {**self.stats.snapshot(), **(await asyncio.to_thread(self._health))[1]})
         if path.startswith("/exports/") and scope["method"] in ("GET", "HEAD"):
             return await self._download(scope, send, path.removeprefix("/exports/"))
+        if path == "/optout" and self.limits.optout_dir and self.limits.optout_secret:
+            if scope["method"] != "POST":
+                return await _send_json(send, 405, {"error": "POST only"})
+            return await self._optout(receive, send, headers, client)
         if path != "/mcp":
             return await _send_json(send, 404, {"error": "not found; the MCP endpoint is /mcp"})
         return await self._mcp(scope, receive, send, headers, client)
@@ -202,6 +225,48 @@ class HostedApp:
             while chunk := await asyncio.to_thread(fh.read, 1 << 16):
                 await send({"type": "http.response.body", "body": chunk, "more_body": True})
         await send({"type": "http.response.body", "body": b""})
+
+    async def _optout(self, receive, send, headers, client):
+        if wait := self.ip_buckets.take(client):
+            return await _send_json(send, 429, {"error": "rate limited"}, [(b"retry-after", str(round(wait) or 1).encode())])
+        auth = headers.get("authorization", "")
+        if not hmac.compare_digest(auth.encode(), f"Bearer {self.limits.optout_secret}".encode()):
+            return await _send_json(send, 401, {"error": "unauthorized"})
+        body, more = b"", True
+        while more and len(body) <= 4096:
+            msg = await receive()
+            if msg["type"] == "http.disconnect":
+                return
+            body += msg.get("body", b"")
+            more = msg.get("more_body", False)
+        try:
+            req = json.loads(body)
+            email = req["email"].strip().lower()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return await _send_json(send, 400, {"error": "expected JSON {\"email\": ...}"})
+        if len(body) > 4096 or not EMAIL_RE.match(email):
+            return await _send_json(send, 400, {"error": "not an email address"})
+        added = await asyncio.to_thread(self._record_optout, email, bool(req.get("needs_human")))
+        log.info(json.dumps({"t": datetime.now(timezone.utc).isoformat(timespec="seconds"), "m": "POST",
+                             "path": "/optout", "status": 200, "client": self.hash(client)}))
+        return await _send_json(send, 200, {"ok": True, "added": added})
+
+    def _record_optout(self, email, needs_human):
+        from riagraph import emails
+        d = os.path.abspath(self.limits.optout_dir)
+        os.makedirs(d, exist_ok=True)
+        h = emails.optout_hash(email)
+        with self.optout_lock:
+            req = os.path.join(d, "requests.txt")
+            have = set(open(req).read().split()) if os.path.exists(req) else set()
+            if h not in have:
+                with open(req, "a") as fh:
+                    fh.write(h + "\n")
+            with open(os.path.join(d, "log.txt"), "a") as fh:
+                t = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                fh.write(f"{t}\t{mask_email(email)}\t{'new' if h not in have else 'repeat'}"
+                         f"{chr(9) + 'needs_human' if needs_human else ''}\n")
+        return h not in have
 
     def _health(self):
         try:

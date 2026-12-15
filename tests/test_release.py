@@ -331,3 +331,45 @@ def test_f5500_sf_rows_and_ins_brokers(data_root, tmp_path):
     assert q(db, "select form, broker_comp, admin_fees from f5500_plans order by form") == [
         ("5500", 23517.0, None), ("5500-SF", 1200.0, 1195.0)]
     assert q(db, "select broker, carrier_naic, commissions from f5500_ins_brokers") == [("SEUBERT", "54631", 22267.0)]
+
+
+def _scrub_db(path):
+    con = duckdb.connect(str(path))
+    con.execute("create table brochure_emails(crd varchar, email varchar)")
+    con.executemany("insert into brochure_emails values (?, ?)",
+                    [["1", "Gone@BetaAdv.com"], ["2", "stay@betaadv.com"], ["3", "x@optdomain.com"], ["4", None]])
+    con.execute("create table producer_contacts(npn varchar, email varchar)")
+    con.executemany("insert into producer_contacts values (?, ?)", [["9", " gone@betaadv.com "], ["8", "a@b.com"]])
+    con.execute("create table firms(crd varchar, name varchar)")
+    con.execute("insert into firms values ('1', 'Beta')")
+    con.execute("create table _tables(name varchar, rows bigint, description varchar, source varchar)")
+    con.executemany("insert into _tables values (?, ?, '', '')",
+                    [["brochure_emails", 4], ["producer_contacts", 2], ["firms", 1]])
+    con.close()
+
+
+def test_scrub_deletes_opted_out_rows_from_every_email_table(tmp_path):
+    db = tmp_path / "r.duckdb"
+    _scrub_db(db)
+    hashes = {release.optout_hash("gone@betaadv.com"), release.optout_hash("@optdomain.com")}
+    out = release.scrub(db, hashes)
+    assert out == {"brochure_emails": 2, "producer_contacts": 1}
+    assert q(db, "select crd from brochure_emails order by crd") == [("2",), ("4",)]
+    assert q(db, "select npn from producer_contacts") == [("8",)]
+    assert q(db, "select count(*) from firms") == [(1,)]
+    assert dict(q(db, "select name, rows from _tables")) == {"brochure_emails": 2, "producer_contacts": 1, "firms": 1}
+    assert release.scrub(db, hashes) == {"brochure_emails": 0, "producer_contacts": 0}
+    assert release.scrub(db, set()) == {}
+
+
+def test_scrub_cli(tmp_path, capsys):
+    from riagraph import cli
+    db = tmp_path / "r.duckdb"
+    _scrub_db(db)
+    opt = tmp_path / "requests.txt"
+    opt.write_text(release.optout_hash("gone@betaadv.com") + "\n\n# comment\n")
+    cli.main(["release", "scrub", str(db), "--optout-file", str(opt)])
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"deleted": {"brochure_emails": 1, "producer_contacts": 1}, "hashes": 1, "db": str(db)}
+    with pytest.raises(SystemExit):
+        cli.main(["release", "scrub", str(db)])  # needs an explicit list: never guesses which one
