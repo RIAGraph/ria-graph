@@ -31,14 +31,53 @@ export function authResults(head) {
 const domainOf = (s) => (s || "").toLowerCase().split("@").pop().replace(/[>\s].*$/, "");
 const aligned = (a, b) => !!a && !!b && (a === b || a.endsWith("." + b) || b.endsWith("." + a));
 
+// Split an Authentication-Results value into clauses of tokens (RFC 8601): ';' and spaces inside "quoted strings"
+// don't split, (comments) are dropped. Returns null when quotes or comments don't close: the field can't be trusted.
+function arClauses(ar) {
+  const clauses = [];
+  let clause = [], tok = "", depth = 0, quoted = false;
+  const endTok = () => { if (tok) clause.push(tok); tok = ""; };
+  for (let i = 0; i < ar.length; i++) {
+    const c = ar[i];
+    if (quoted) {
+      tok += c;
+      if (c === "\\") tok += ar[++i] ?? "";
+      else if (c === '"') quoted = false;
+    } else if (depth) {
+      if (c === "\\") i++;
+      else if (c === "(") depth++;
+      else if (c === ")") depth--;
+    } else if (c === '"') { quoted = true; tok += c; }
+    else if (c === "(") { endTok(); depth = 1; }
+    else if (c === ")") return null;
+    else if (c === ";") { endTok(); clauses.push(clause); clause = []; }
+    else if (/\s/.test(c)) endTok();
+    else tok += c;
+  }
+  if (quoted || depth) return null;
+  endTok();
+  clauses.push(clause);
+  return clauses;
+}
+
+const PROP = /^[a-z0-9_.-]+(?:\/[0-9]+)?=.+$/;
+
 // True when the mail provably came from the sender's own domain: DMARC, or DKIM/SPF aligned with that domain.
+// Each result counts only as the first token of its own clause; any token that isn't name=value makes the whole
+// field untrusted, so text the sender controls (e.g. a crafted MAIL FROM) can't add a passing result.
 export function authenticated(ar, sender) {
   const d = domainOf(sender);
-  for (const clause of (ar || "").toLowerCase().split(";").slice(1)) {
-    const kv = Object.fromEntries(clause.trim().split(/\s+/).map((t) => t.split("=")).filter((p) => p.length === 2));
-    if (kv.dmarc === "pass" && aligned(kv["header.from"], d)) return true;
-    if (kv.dkim === "pass" && aligned(kv["header.d"], d)) return true;
-    if (kv.spf === "pass" && aligned(domainOf(kv["smtp.mailfrom"]), d)) return true;
+  const clauses = arClauses((ar || "").toLowerCase());
+  if (!clauses) return false;
+  const results = clauses.slice(1).filter((c) => c.length && !(c.length === 1 && c[0] === "none"));
+  if (results.some((c) => !c.every((t) => PROP.test(t)))) return false;
+  for (const [head, ...props] of results) {
+    const [method, result] = head.split("=");
+    const kv = Object.fromEntries(props.map((t) => [t.slice(0, t.indexOf("=")), t.slice(t.indexOf("=") + 1)]));
+    if (result !== "pass") continue;
+    if (method === "dmarc" && aligned(kv["header.from"], d)) return true;
+    if (method === "dkim" && aligned(kv["header.d"], d)) return true;
+    if (method === "spf" && aligned(domainOf(kv["smtp.mailfrom"]), d)) return true;
   }
   return false;
 }

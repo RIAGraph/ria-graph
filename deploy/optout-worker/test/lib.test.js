@@ -28,6 +28,30 @@ test("authenticated needs a pass aligned with the sender's domain", () => {
   assert.equal(authenticated("", "jane@acme.com"), false);
 });
 
+test("authenticated reads a real Cloudflare field with comments and quoted values", () => {
+  const real = "mx.cloudflare.net; dkim=pass header.d=acme.com header.s=20230601 header.b=Ab+/c9=; " +
+    "dmarc=pass (p=NONE sp=QUARANTINE dis=NONE) header.from=acme.com; " +
+    "spf=pass (mx.cloudflare.net: domain of jane@acme.com designates 1.2.3.4 as permitted sender) smtp.mailfrom=jane@acme.com; " +
+    "arc=none smtp.remote-ip=1.2.3.4";
+  assert.equal(authenticated(real, "jane@acme.com"), true);
+  assert.equal(authenticated("mx.cloudflare.net; dkim=pass (2048-bit key; unprotected) header.d=acme.com", "jane@acme.com"), true);
+});
+
+test("authenticated can't be fooled by sender-controlled text in the field", () => {
+  const victim = "victim@victim.com";
+  // Quoted local part carrying a fake clause (the reviewed attack).
+  assert.equal(authenticated('mx.cloudflare.net; spf=pass smtp.mailfrom="a;dkim=pass header.d=victim.com x"@attacker.com', victim), false);
+  // Same text if the quotes were dropped: the stray token makes the field untrusted.
+  assert.equal(authenticated("mx.cloudflare.net; spf=pass smtp.mailfrom=a;dkim=pass header.d=victim.com x@attacker.com", victim), false);
+  // A fake clause hidden in a comment.
+  assert.equal(authenticated("mx.cloudflare.net; spf=pass (x; dkim=pass header.d=victim.com) smtp.mailfrom=a@attacker.com", victim), false);
+  // Unbalanced quote or comment: untrusted.
+  assert.equal(authenticated('mx.cloudflare.net; spf=pass smtp.mailfrom="a@attacker.com; dkim=pass header.d=victim.com', victim), false);
+  assert.equal(authenticated("mx.cloudflare.net; spf=pass (x; dkim=pass header.d=victim.com", victim), false);
+  // Only the clause's own method counts, not a method=result later in the clause.
+  assert.equal(authenticated("mx.cloudflare.net; spf=fail dkim=pass header.d=victim.com", victim), false);
+});
+
 test("extractText decodes base64 and quoted-printable parts and drops quoted lines and HTML", () => {
   const b64 = Buffer.from("please remove bob@other.com too").toString("base64");
   const r = raw("Content-Type: multipart/alternative; boundary=XX\r\n",
