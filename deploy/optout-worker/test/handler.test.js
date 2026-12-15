@@ -35,7 +35,7 @@ test("verified plain request: removed, replied, not forwarded", async () => {
   assert.deepEqual(calls.forward, []);
   assert.equal(calls.reply.length, 1);
   assert.equal(calls.reply[0].from, "optout@riagraph.com");
-  assert.match(calls.reply[0].text, /jane@acme\.com has been removed/);
+  assert.match(calls.reply[0].text, /jane@acme\.com is on RIAGraph's opt-out list/);
 });
 
 test("asks for more: removed, forwarded, reply says a person will read it", async () => {

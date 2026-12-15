@@ -111,12 +111,12 @@ export function senderAddress(fromHeader) {
 
 export function replyText(sender, needsHuman) {
   return [
-    `Done: ${sender} has been removed from RIAGraph.`,
+    `Done: ${sender} is on RIAGraph's opt-out list.`,
     "",
-    "It is gone from the hosted service (mcp.riagraph.com) within minutes, and left out of the downloadable data from " +
-      "the next monthly release (published on the 3rd). It stays out of every later release.",
+    "If it was in the data, it is gone from the hosted service (mcp.riagraph.com) within minutes, and left out of the " +
+      "downloadable data from the next monthly release (published on the 3rd). It stays out of every later release.",
     ...(needsHuman ? ["", "Your message asked for more than removing this address, so a person will read it and reply."] : []),
     "",
-    "RIAGraph is built from public SEC filings. This address was printed in a Form ADV brochure. https://riagraph.com",
+    "RIAGraph is built from public SEC filings; its emails are ones firms print in their Form ADV brochures. https://riagraph.com",
   ].join("\n");
 }

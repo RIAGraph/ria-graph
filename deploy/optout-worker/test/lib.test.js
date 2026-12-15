@@ -73,6 +73,8 @@ test("replyText states the promise and, when flagged, that a person will follow 
   assert.match(plain, /within minutes/);
   assert.match(plain, /next monthly release/);
   assert.doesNotMatch(plain, /person/);
+  assert.doesNotMatch(plain, /This address was printed/); // most senders were never in the data
+  assert.match(plain, /opt-out list/);
   assert.match(replyText("jane@acme.com", true), /person will read/);
 });
 
