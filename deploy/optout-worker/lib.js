@@ -32,7 +32,8 @@ const domainOf = (s) => (s || "").toLowerCase().split("@").pop().replace(/[>\s].
 const aligned = (a, b) => !!a && !!b && (a === b || a.endsWith("." + b) || b.endsWith("." + a));
 
 // Split an Authentication-Results value into clauses of tokens (RFC 8601): ';' and spaces inside "quoted strings"
-// don't split, (comments) are dropped. Returns null when quotes or comments don't close: the field can't be trusted.
+// don't split, (comments) are dropped. Returns null when quotes or comments don't close, or a comment holds a quote:
+// the field can't be trusted.
 function arClauses(ar) {
   const clauses = [];
   let clause = [], tok = "", depth = 0, quoted = false;
@@ -45,6 +46,7 @@ function arClauses(ar) {
       else if (c === '"') quoted = false;
     } else if (depth) {
       if (c === "\\") i++;
+      else if (c === '"') return null; // a quoted string in a comment can hide ')' and ';': don't guess
       else if (c === "(") depth++;
       else if (c === ")") depth--;
     } else if (c === '"') { quoted = true; tok += c; }

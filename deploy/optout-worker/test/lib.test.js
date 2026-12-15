@@ -48,6 +48,8 @@ test("authenticated can't be fooled by sender-controlled text in the field", () 
   // Unbalanced quote or comment: untrusted.
   assert.equal(authenticated('mx.cloudflare.net; spf=pass smtp.mailfrom="a@attacker.com; dkim=pass header.d=victim.com', victim), false);
   assert.equal(authenticated("mx.cloudflare.net; spf=pass (x; dkim=pass header.d=victim.com", victim), false);
+  // A quoted local part echoed inside the SPF comment, with ')' and ';' to close it early.
+  assert.equal(authenticated('mx.cloudflare.net; spf=none (domain of "x) ; dkim=pass header.d=victim.com ; spf=none (y"@attacker.com designates 1.2.3.4) smtp.mailfrom=a@attacker.com', victim), false);
   // Only the clause's own method counts, not a method=result later in the clause.
   assert.equal(authenticated("mx.cloudflare.net; spf=fail dkim=pass header.d=victim.com", victim), false);
 });
