@@ -1,6 +1,6 @@
 [project]
 name = "ria-graph"
-version = "0.1.0"
+version = "0.1.1"
 description = "Open data on every SEC and state registered investment adviser, its advisors and owners, built from public SEC, IAPD and DOL filings."
 readme = "README.md"
 license = { text = "AGPL-3.0-only" }

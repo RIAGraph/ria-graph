@@ -135,6 +135,7 @@ def test_mcp_server_reports_package_version():
 
     info = asyncio.run(go())
     assert info.name == "riagraph" and info.version == __version__ != ""
+    assert info.icons and info.icons[0].src.startswith("https://") and info.icons[0].mime_type == "image/png"
 
 
 def test_mcp_chart_tool(built_db, tmp_path, monkeypatch):
@@ -221,3 +222,31 @@ def test_export_csv_neutralizes_spreadsheet_formulas(built_db, tmp_path):
     assert vals == ["'=HYPERLINK(\"http://x\")", "'+1 555", "'-cmd", "'@SUM(A1)", "'\t=x", "'\r=x", "plain", "a=b"]
     nums = list(csv.reader(open(queries.export_csv(con, "select -5 n, -1.5 d", path=tmp_path / "n.csv")["path"])))
     assert nums[1] == ["-5", "-1.5"]  # real numbers stay numbers
+
+
+@pytest.mark.parametrize("hosted_mode", [False, True])
+def test_every_tool_has_annotations_and_argument_descriptions(hosted_mode, tmp_path):
+    from mcp import Client
+
+    from riagraph import hosted, server
+    limits = hosted.Limits(export_dir=str(tmp_path)) if hosted_mode else None
+
+    async def go():
+        async with Client(server.build_server(hosted=limits)) as c:
+            return (await c.list_tools()).tools
+
+    tools = asyncio.run(go())
+    assert len(tools) >= 12
+    for t in tools:
+        a = t.annotations
+        assert a is not None and a.title, t.name
+        assert a.read_only_hint is not None and a.destructive_hint is False, t.name
+        assert a.open_world_hint is not None, t.name
+        for arg, spec in t.input_schema.get("properties", {}).items():
+            assert len(spec.get("description", "")) >= 10, f"{t.name}.{arg}"
+    by = {t.name: t.annotations for t in tools}
+    for name in ("search_firms", "firm_profile", "sql", "team_moves", "describe_tables", "data_status"):
+        assert by[name].read_only_hint is True and by[name].open_world_hint is False, name
+    if not hosted_mode:
+        assert by["update_data"].read_only_hint is False and by["update_data"].open_world_hint is True
+        assert by["enrich"].open_world_hint is True

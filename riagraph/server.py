@@ -4,9 +4,11 @@ build_server(hosted=Limits) is the variant `riagraph serve` puts on the web (ria
 files or download, a cap on queries running at once, and a time limit on each."""
 
 import threading
-from typing import Any
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import Icon, ToolAnnotations
+from pydantic import Field
 
 from riagraph import __version__, data, queries
 
@@ -20,6 +22,16 @@ Prefer these tools: they answer in one call. For anything else, call describe_ta
 then write DuckDB SQL with the sql tool. When a trend, ranking or comparison would read better as a picture,
 or the user asks for a chart/graph, use the chart tool. For a list to
 load into Clay, Apollo or a spreadsheet, use export_csv. For contact emails of chosen reps, use enrich. Every answer carries as_of (the data date): say it when you report."""
+
+
+ICON = Icon(src="https://raw.githubusercontent.com/RIAGraph/ria-graph/main/docs/icon.png", mimeType="image/png",
+            sizes=["512x512"])
+_SELECT = "One read-only DuckDB SELECT over the tables from describe_tables."
+_STATE = "Two-letter US state code (e.g. CO)"
+_LIMIT = "Most rows to return (default {}, max {})."
+_EVENT_TYPES = ("Event types to keep, e.g. ['advisor_move']: advisor_join, advisor_move, advisor_departure, "
+                "new_registration, left_industry, withdrawal, aum_change, name_change, switch_to_sec, switch_to_state. "
+                "Default: all.")
 
 
 class _DB:
@@ -77,7 +89,8 @@ def build_server(hosted=None):
     if hosted:
         instructions = HOSTED_INSTRUCTIONS + ("\nFor a list to load into Clay, Apollo or a spreadsheet, use export_csv: "
                                               "it returns a download link to give the user." if hosted.export_dir else "")
-    srv = MCPServer("riagraph", instructions=instructions, version=__version__)
+    srv = MCPServer("riagraph", title="RIAGraph", instructions=instructions, version=__version__,
+                    website_url="https://riagraph.com", icons=[ICON])
     slots = threading.BoundedSemaphore(hosted.max_inflight) if hosted else None
     # free-form SQL and charts may hold at most half the slots, so the fast purpose-built tools always have room
     sql_slots = threading.BoundedSemaphore(max(1, hosted.max_inflight // 2)) if hosted else None
@@ -141,7 +154,11 @@ def build_server(hosted=None):
                              "LIMIT it, or use the purpose-built tools (search_firms, firm_profile, ...)."}
         return out
 
-    @srv.tool()
+    def ann(title, read_only=True, open_world=False):
+        return ToolAnnotations(title=title, read_only_hint=read_only, destructive_hint=False,
+                               idempotent_hint=read_only, open_world_hint=open_world)
+
+    @srv.tool(annotations=ann("Dataset status"))
     def data_status() -> dict[str, Any]:
         """Where the dataset is, its data date (as_of), and whether it is installed."""
         st = data.status()
@@ -151,7 +168,7 @@ def build_server(hosted=None):
         return st
 
     if not hosted:
-        @srv.tool()
+        @srv.tool(annotations=ann("Download the latest data", read_only=False, open_world=True))
         def update_data() -> dict[str, Any]:
             """Download the latest monthly release (about 900 MB compressed). Run when data_status shows it is missing or
             old."""
@@ -161,55 +178,86 @@ def build_server(hosted=None):
             except Exception as e:  # noqa: BLE001
                 return {"error": f"download failed: {e}"}
 
-    @srv.tool()
-    def describe_tables(table: str | None = None) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Describe tables"))
+    def describe_tables(table: Annotated[str | None, Field(
+            description="One table name to describe, e.g. 'firms'. Leave empty to list every table.")] = None,
+    ) -> dict[str, Any]:
         """Every table (or just `table`) with row count, description and columns as "name type". Read once before
         writing SQL; not needed for questions the other tools answer."""
         return run(queries.describe_tables, table=table)
 
-    @srv.tool()
-    def sql(query: str, limit: int = 200) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Run read-only SQL"))
+    def sql(query: Annotated[str, Field(description=_SELECT)],
+            limit: Annotated[int, Field(description="Most rows to return (default 200, max 2000).")] = 200,
+            ) -> dict[str, Any]:
         """Run one read-only DuckDB SELECT over the tables from describe_tables. Returns up to `limit` rows (max
         2000); aggregate in SQL rather than pulling raw rows."""
         return run(queries.sql, query, limit)
 
-    @srv.tool()
-    def search_firms(name: str | None = None, state: str | None = None, city: str | None = None,
-                     kind: str | None = None, min_aum_m: float | None = None, max_aum_m: float | None = None,
-                     limit: int = 25) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Search firms"))
+    def search_firms(
+            name: Annotated[str | None, Field(description="Part of the firm's name, any case, e.g. 'fisher'.")] = None,
+            state: Annotated[str | None, Field(description=_STATE + " of the firm's main office.")] = None,
+            city: Annotated[str | None, Field(description="City of the firm's main office, e.g. 'Denver'.")] = None,
+            kind: Annotated[str | None, Field(description="Registration: sec, state, or era (exempt reporting "
+                                                          "adviser).")] = None,
+            min_aum_m: Annotated[float | None, Field(description="Smallest AUM in $ millions (1000 = $1B).")] = None,
+            max_aum_m: Annotated[float | None, Field(description="Largest AUM in $ millions.")] = None,
+            limit: Annotated[int, Field(description=_LIMIT.format(25, 500))] = 25) -> dict[str, Any]:
         """Find firms by name (partial), state (2 letters), city, kind (sec|state|era) and AUM range in $ millions.
         Largest first."""
         return run(queries.search_firms, name=name, state=state, city=city, kind=kind, min_aum_m=min_aum_m,
                    max_aum_m=max_aum_m, limit=limit)
 
-    @srv.tool()
-    def firm_profile(crd: str) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Firm profile"))
+    def firm_profile(crd: Annotated[str, Field(description="The firm's CRD number, as text (from search_firms).")],
+                     ) -> dict[str, Any]:
         """Everything on one firm by CRD: owners and ownership changes, custodians, private funds, AUM nowcast and
         organic growth, 13F, 401(k) plans, brochure fields, headcount, teams joined/lost, recent events."""
         return run(queries.firm_profile, crd)
 
-    @srv.tool()
-    def search_people(name: str | None = None, firm_crd: str | None = None, state: str | None = None,
-                      limit: int = 25) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Search advisors"))
+    def search_people(
+            name: Annotated[str | None, Field(description="Part of the rep's name, e.g. 'jane smith' or 'smith'.")]
+            = None,
+            firm_crd: Annotated[str | None, Field(description="CRD of the rep's current firm.")] = None,
+            state: Annotated[str | None, Field(description=_STATE + " of the rep's current branch.")] = None,
+            limit: Annotated[int, Field(description=_LIMIT.format(25, 500))] = 25) -> dict[str, Any]:
         """Find registered reps by name (partial), current firm CRD, or current branch state."""
         return run(queries.search_people, name=name, firm_crd=firm_crd, state=state, limit=limit)
 
-    @srv.tool()
-    def person_profile(crd: str) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Advisor profile"))
+    def person_profile(crd: Annotated[str, Field(description="The rep's individual CRD number, as text (from "
+                                                             "search_people).")]) -> dict[str, Any]:
         """One rep by CRD: job history, role and ownership at their firm, teams they moved with, private placements
         they were paid to sell, events."""
         return run(queries.person_profile, crd)
 
-    @srv.tool()
-    def recent_events(since: str | None = None, types: list[str] | None = None, state: str | None = None,
-                      firm_crd: str | None = None, limit: int = 100) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Recent events"))
+    def recent_events(
+            since: Annotated[str | None, Field(description="Start date, YYYY-MM-DD. Default: 30 days before the data "
+                                                           "date.")] = None,
+            types: Annotated[list[str] | None, Field(description=_EVENT_TYPES)] = None,
+            state: Annotated[str | None, Field(description=_STATE + " where the event happened.")] = None,
+            firm_crd: Annotated[str | None, Field(description="Only events at this firm (CRD).")] = None,
+            limit: Annotated[int, Field(description=_LIMIT.format(100, 1000))] = 100) -> dict[str, Any]:
         """Advisor moves, joins, departures, new registrations, withdrawals, AUM changes and more since a date
         (YYYY-MM-DD; default 30 days before the data date). Filter by event types, state, or a firm CRD."""
         return run(queries.recent_events, since=since, types=types, state=state, firm_crd=firm_crd, limit=limit)
 
-    @srv.tool()
-    def team_moves(state: str | None = None, min_aum_m: float | None = None, since: str | None = None,
-                   firm_crd: str | None = None, direction: str = "joined", limit: int = 50) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Team moves"))
+    def team_moves(
+            state: Annotated[str | None, Field(description=_STATE + " of the receiving firm's main office (the "
+                                                                    "losing firm's with direction='left').")] = None,
+            min_aum_m: Annotated[float | None, Field(description="Smallest receiving-firm AUM in $ millions "
+                                                                 "(1000 = $1B).")] = None,
+            since: Annotated[str | None, Field(description="Start date, YYYY-MM-DD. Default: one year before the "
+                                                           "data date.")] = None,
+            firm_crd: Annotated[str | None, Field(description="Only teams involving this firm (CRD); see "
+                                                              "direction.")] = None,
+            direction: Annotated[str, Field(description="With firm_crd or state: joined (teams that came in), left "
+                                                        "(teams that went out) or any.")] = "joined",
+            limit: Annotated[int, Field(description=_LIMIT.format(50, 500))] = 50) -> dict[str, Any]:
         """Teams of 2+ advisors who moved firms together, newest first, with the receiving firm's AUM ($M), where
         the team came from, size, dates and member names. state = receiving firm's main office state (losing firm's
         with direction='left'). firm_crd + direction (joined|left|any) for one firm. since: YYYY-MM-DD, default one
@@ -217,9 +265,17 @@ def build_server(hosted=None):
         return run(queries.team_moves, state=state, min_aum_m=min_aum_m, since=since, firm_crd=firm_crd,
                    direction=direction, limit=limit)
 
-    @srv.tool()
-    def chart(query: str, kind: str | None = None, x: str | None = None, y: str | None = None,
-              series: str | None = None, title: str | None = None) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Chart", read_only=bool(hosted)))
+    def chart(query: Annotated[str, Field(description=_SELECT + " x column first, then the number.")],
+              kind: Annotated[str | None, Field(description="line, area, hbar, bar or scatter. Default: line for "
+                                                            "years/dates, hbar for names.")] = None,
+              x: Annotated[str | None, Field(description="Column for labels or dates. Default: the first "
+                                                         "column.")] = None,
+              y: Annotated[str | None, Field(description="Column with the number. Default: the first numeric "
+                                                         "column.")] = None,
+              series: Annotated[str | None, Field(description="Optional column that splits lines or bars by "
+                                                              "color.")] = None,
+              title: Annotated[str | None, Field(description="Optional chart title.")] = None) -> dict[str, Any]:
         """Chart a read-only DuckDB SELECT. Opens an interactive chart in the user's browser and returns text_chart.
 
         Put text_chart in your reply inside a ``` code block (it is the chart, drawn in Unicode blocks), then
@@ -231,9 +287,18 @@ def build_server(hosted=None):
         from riagraph import charts
         return run(charts.make_chart, query, kind=kind, x=x, y=y, series=series, title=title, save=not hosted)
 
-    @srv.tool()
-    def enrich(crds: list[str] | None = None, sql: str | None = None, provider: str | None = None,
-               recheck: bool = False, format: str = "plain", all_rows: bool = False) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Find advisor emails", read_only=bool(hosted), open_world=not hosted))
+    def enrich(
+            crds: Annotated[list[str] | None, Field(description="Rep CRD numbers to look up (use this or sql).")]
+            = None,
+            sql: Annotated[str | None, Field(description="Instead of crds: a read-only SELECT that returns a crd "
+                                                         "column.")] = None,
+            provider: Annotated[str | None, Field(description="hunter or apollo: look up the rest with the user's "
+                                                              "own API key (local installs only).")] = None,
+            recheck: Annotated[bool, Field(description="With provider: also verify guessed emails.")] = False,
+            format: Annotated[str, Field(description="CSV layout: plain, clay, apollo or hunter.")] = "plain",
+            all_rows: Annotated[bool, Field(description="For apollo/hunter files: include reps that already have "
+                                                        "an email.")] = False) -> dict[str, Any]:
         """Contact emails for chosen reps: give rep CRDs, or a read-only SELECT returning a crd column.
 
         Each row says where its email came from (method): brochure = the rep's own address from their firm's SEC
@@ -249,8 +314,11 @@ def build_server(hosted=None):
                    all_rows=all_rows, hosted=bool(hosted))
 
     if hosted and hosted.export_dir:
-        @srv.tool(name="export_csv")
-        def export_csv_link(query: str, name: str | None = None) -> dict[str, Any]:
+        @srv.tool(name="export_csv", annotations=ann("Export CSV (download link)", read_only=False))
+        def export_csv_link(query: Annotated[str, Field(description=_SELECT)],
+                            name: Annotated[str | None, Field(description="Optional file name, e.g. "
+                                                                          "'co-ria-teams'.")] = None,
+                            ) -> dict[str, Any]:
             """Save the rows of a read-only DuckDB SELECT as a CSV for Clay, Apollo, Sheets or Excel, and get a
             download link (up to 50,000 rows; the link works for 24 hours, no login). `name` becomes the file name.
             Give the user the url as a clickable link. Use it when the user wants a list, export, spreadsheet or file
@@ -261,8 +329,10 @@ def build_server(hosted=None):
         srv.db = db
         return srv
 
-    @srv.tool()
-    def export_csv(query: str, name: str | None = None) -> dict[str, Any]:
+    @srv.tool(annotations=ann("Export CSV", read_only=False))
+    def export_csv(query: Annotated[str, Field(description=_SELECT)],
+                   name: Annotated[str | None, Field(description="Optional word for the file name, e.g. "
+                                                                 "'co-ria-teams'.")] = None) -> dict[str, Any]:
         """Save every row of a read-only DuckDB SELECT as a CSV file on the user's machine, for Clay, Apollo, Sheets
         or Excel. No row cap. `name` becomes part of the file name. Returns path, rows and columns: give the user the
         path. Use it when the user wants a list, export, spreadsheet or file rather than an answer in the chat."""

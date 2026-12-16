@@ -4,11 +4,20 @@
   "title": "RIAGraph",
   "description": "Every US registered investment adviser, advisor and owner from SEC/FINRA filings. Free, no key.",
   "websiteUrl": "https://riagraph.com",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/RIAGraph/ria-graph/main/docs/icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/RIAGraph/ria-graph",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.1.1",
   "remotes": [
     {
       "type": "streamable-http",
