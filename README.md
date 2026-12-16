@@ -52,7 +52,7 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 
 | Tool | What it does |
 |---|---|
-| `search_firms` | Search by name, state, city, kind (SEC/state/exempt), AUM range and Form ADV tag (e.g. financial planning, hybrid, insurance, pension consulting, performance fee) |
+| `search_firms` | Search by name, state, city, kind (SEC/state/exempt), AUM range and Form ADV tag (e.g. financial planning, hybrid, affiliated broker-dealer, insurance, pension consulting, performance fee) |
 | `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, 13F, 401(k) plans, Form ADV services, fees and client types, brochure fields, teams joined/lost, events |
 | `search_people` / `person_profile` | Reps by name, firm or state; job history, role and ownership, team moves, private placements sold |
 | `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |

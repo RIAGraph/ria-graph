@@ -181,7 +181,7 @@ EXPECT = {"services": "financial planning; portfolio management (individuals); p
           "compensation": "percent of AUM; fixed fees; performance fees",
           "other_business": "insurance broker or agent",
           "affiliations": "broker-dealer; sponsor of pooled investment vehicles",
-          "broker_dealer": 0, "bd_affiliate": 1, "insurance": 1, "wrap": 1,
+          "broker_dealer": 0, "bd_affiliate": 1, "bd_reps": None, "insurance": 1, "wrap": 1,
           "sma_equity_pct": 60.0, "sma_fixed_income_pct": 15.0, "sma_funds_pct": 20.0, "sma_cash_pct": 5.0,
           "sma_private_funds_pct": None, "sma_derivatives_pct": None, "sma_other_pct": None}
 
@@ -191,10 +191,24 @@ def test_items_from_bulk_row():
     assert {k: r[k] for k in EXPECT} == EXPECT
     tags = r["tags"].split("; ")
     for t in ("financial planning", "portfolio management", "pension consulting", "aum fee", "flat fee",
-              "performance fee", "high net worth", "hybrid", "insurance", "private funds", "wrap programs",
+              "performance fee", "high net worth", "affiliated broker-dealer", "insurance", "private funds", "wrap programs",
               "equities", "fixed income", "mutual funds/etfs"):
         assert t in tags, t
     assert "cash" not in tags  # under 10%
+    assert "hybrid" not in tags  # an affiliated broker-dealer (7A1) alone is not hybrid
+
+
+def test_hybrid_means_the_firm_or_its_employees_sell_as_bd_reps():
+    for base in ({**BULK_BASE, "5B2": "3"}, {**BULK_BASE, "6A1": "Y"}, {**BULK_BASE, "6A2": "Y"}):
+        assert "hybrid" in ad.items_row(ad.bulk_getter(base, None))["tags"].split("; "), base
+    assert ad.items_row(ad.bulk_getter({**BULK_BASE, "5B2": "3"}, None))["bd_reps"] == 3
+    assert "hybrid" not in ad.items_row(ad.bulk_getter({**BULK_BASE, "5B2": "0"}, None))["tags"]
+    # BD reps at a firm that advises no individuals are fund wholesalers, not hybrid advisors
+    fund = {**BULK_BASE, "5B2": "30", "5G1": "N", "5G2": "N"}
+    assert "hybrid" not in ad.items_row(ad.bulk_getter(fund, None))["tags"]
+    assert "hybrid" in ad.items_row(ad.bulk_getter({**fund, "6A1": "Y"}, None))["tags"]  # the firm is a BD
+    m = ad.items_row(ad.monthly_getter({**MONTHLY, "5B(2)": "12"}))
+    assert m["bd_reps"] == 12 and "hybrid" in m["tags"] and "affiliated broker-dealer" in m["tags"]
 
 
 def test_items_from_monthly_row_match_bulk():

@@ -35,6 +35,7 @@ def test_firm_profile(con):
     assert [t["team_id"] for t in p["teams_joined"]] == ["T1"]
     assert {e["type"] for e in p["recent_events"]} == {"advisor_move", "aum_change"}
     assert p["services"]["year"] == "current" and p["services"]["bd_affiliate"] == 1
+    assert p["services"]["bd_reps"] == 4
     assert "pension consulting" in p["services"]["tags"] and p["services"]["sma_equity_pct"] == 70
     assert queries.firm_profile(con, "nope") == {"error": "no firm with CRD nope"}
 
@@ -45,6 +46,7 @@ def test_search_firms_by_tag(con):
     assert [f["crd"] for f in queries.search_firms(con, tag="pension consulting")["firms"]] == ["100"]
     assert {f["crd"] for f in queries.search_firms(con, tag="AUM FEE")["firms"]} == {"100", "200"}
     assert queries.search_firms(con, tag="hybrid", name="acme")["total"] == 1
+    assert queries.search_firms(con, tag="affiliated broker-dealer")["total"] == 1
     assert queries.search_firms(con, tag="retirement plans")["firms"][0]["tags"].startswith("institutional")
     assert queries.search_firms(con, tag="nothing like this")["total"] == 0
 

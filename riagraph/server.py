@@ -205,8 +205,10 @@ def build_server(hosted=None):
             max_aum_m: Annotated[float | None, Field(description="Largest AUM in $ millions.")] = None,
             tag: Annotated[str | None, Field(description="A service, fee, client or business tag from the firm's "
                                                          "latest Form ADV (Items 5-7), e.g. 'financial planning', "
-                                                         "'hybrid', 'insurance', 'pension consulting', "
-                                                         "'performance fee', 'private funds'.")] = None,
+                                                         "'hybrid' (the firm is a broker-dealer, or its "
+                                                         "advisors to individuals are also broker-dealer reps), 'affiliated broker-dealer', 'insurance', "
+                                                         "'pension consulting', 'performance fee', "
+                                                         "'private funds'.")] = None,
             limit: Annotated[int, Field(description=_LIMIT.format(25, 500))] = 25) -> dict[str, Any]:
         """Find firms by name (partial), state (2 letters), city, kind (sec|state|era), AUM range in $ millions,
         and Form ADV tag (services, fees, client types, hybrid/insurance/bank and other businesses). Largest

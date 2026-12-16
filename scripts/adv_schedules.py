@@ -387,12 +387,15 @@ COMP_TAG = {1: "aum fee", 2: "hourly fee", 3: "subscription fee", 4: "flat fee",
             6: "performance fee"}
 CLIENT_TAG = {"b": "high net worth", "f": "private funds", "g": "retirement plans", "h": "charities",
               "i": "government"}
-FLAG_TAGS = [("hybrid", ["6A1", "6A2", "7A1"]), ("insurance", ["6A6", "7A12"]),
+# hybrid = the firm itself is a broker-dealer (6A1/6A2), or it advises individuals (5G1/5G2) and has employees who
+# are BD reps (5B2 > 0). Without the individuals test, fund managers' wholesalers count. Set in items_row. An
+# affiliated broker-dealer (7A1, often a fund distributor) gets its own tag.
+FLAG_TAGS = [("affiliated broker-dealer", ["7A1"]), ("insurance", ["6A6", "7A12"]),
              ("bank/trust", ["6A7", "6A8", "7A8", "7A9"]), ("cpa firm", ["6A12", "7A10"]),
              ("law firm", ["6A13", "7A11"]), ("real estate", ["6A5", "7A14"]), ("private funds", ["7A16"])]
 SMA_TAG_MIN = 10
 ITEM_FIELDS = ["crd", "year", "filed", "services", "services_other", "client_types", "compensation",
-               "other_business", "affiliations", "broker_dealer", "bd_affiliate", "insurance", "wrap",
+               "other_business", "affiliations", "broker_dealer", "bd_affiliate", "bd_reps", "insurance", "wrap",
                *[f"sma_{k}_pct" for k in SMA], "tags"]
 
 
@@ -457,16 +460,20 @@ def items_row(get):
         vals = [v for v in (_amount(get(f"SMA.{r}")) for r in romans) if v is not None]
         sma[k] = round(sum(vals), 1) if vals else None
     clients = [lab for letter, lab in CLIENTS.items() if has_client(letter)]
+    bd_reps = _amount(get("5B2"))
+    bd_reps = int(bd_reps) if bd_reps is not None else None
+    hybrid = yes("6A1") or yes("6A2") or ((bd_reps or 0) > 0 and (yes("5G1") or yes("5G2")))
     tags = [t for i, t in SERVICE_TAG.items() if yes(f"5G{i}")]
     tags += [t for i, t in COMP_TAG.items() if yes(f"5E{i}")]
     tags += [t for letter, t in CLIENT_TAG.items() if has_client(letter)]
+    tags += ["hybrid"] if hybrid else []
     tags += [t for t, keys in FLAG_TAGS if any(yes(k) for k in keys)]
     tags += ["wrap programs"] if yes("5I1") else []
     tags += [SMA_TAG[k] for k in SMA_TAG if (sma[k] or 0) >= SMA_TAG_MIN]
     return {"services": _join(picked("5G", SERVICES)), "services_other": (get("5G12-Other") or "").strip(),
             "client_types": _join(clients), "compensation": _join(picked("5E", COMPENSATION)),
             "other_business": _join(picked("6A", OTHER_BUSINESS)), "affiliations": _join(picked("7A", AFFILIATIONS)),
-            "broker_dealer": int(yes("6A1") or yes("6A2")), "bd_affiliate": int(yes("7A1")),
+            "broker_dealer": int(yes("6A1") or yes("6A2")), "bd_affiliate": int(yes("7A1")), "bd_reps": bd_reps,
             "insurance": int(yes("6A6") or yes("7A12")), "wrap": int(yes("5I1")),
             **{f"sma_{k}_pct": v for k, v in sma.items()}, "tags": _join(dict.fromkeys(tags))}
 
