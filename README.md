@@ -1,5 +1,5 @@
 <p align="center"><img src="docs/banner.svg" alt="RIAGraph" width="720"></p>
-<p align="center"><a href="https://glama.ai/mcp/servers/RIAGraph/ria-graph"><img src="https://glama.ai/mcp/servers/RIAGraph/ria-graph/badge" alt="RIAGraph MCP server on Glama" width="380"></a></p>
+<p align="center"><a href="https://glama.ai/mcp/servers/RIAGraph/ria-graph"><img src="https://glama.ai/mcp/servers/RIAGraph/ria-graph/badge" alt="RIAGraph MCP server on Glama" width="380"></a> <a href="https://mcptry.com/servers/io.github.RIAGraph/ria-graph"><img src="https://mcptry.com/badge/io.github.RIAGraph/ria-graph" alt="mcptry"></a></p>
 
 # RIAGraph
 
