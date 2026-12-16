@@ -266,3 +266,54 @@ def test_every_tool_has_annotations_and_argument_descriptions(hosted_mode, tmp_p
     if not hosted_mode:
         assert by["update_data"].read_only_hint is False and by["update_data"].open_world_hint is True
         assert by["enrich"].open_world_hint is True
+
+
+def _add_13f_and_reports(db):
+    import duckdb
+    c = duckdb.connect(str(db))
+    c.execute("create table f13_positions (crd varchar, period date, prev_period date, issuer varchar, class varchar, "
+              "cusip varchar, ticker varchar, kind varchar, family varchar, value bigint, shares bigint, "
+              "prev_value bigint, prev_shares bigint, status varchar)")
+    c.execute("""insert into f13_positions values
+        ('100', '2026-06-30', '2026-03-31', 'VANGUARD INDEX FDS', 'S&P 500 ETF', '922908363', 'VOO', 'etf',
+         'Vanguard', 5000000, 100, 4000000, 80, 'increased'),
+        ('100', '2026-06-30', '2026-03-31', 'NVIDIA CORP', 'COM', '67066G104', '', 'stock', '', 3000000, 50,
+         null, null, 'new'),
+        ('100', '2026-06-30', '2026-03-31', 'OLD CO', 'COM', '1', '', 'stock', '', 0, 0, 900000, 9, 'closed'),
+        ('200', '2026-06-30', null, 'X', 'COM', '2', '', 'stock', '', 1, 1, null, null, 'new')""")
+    c.execute("create table aum_reports (crd varchar, name varchar, state varchar, as_of varchar, filed date, "
+              "aum_m double, accounts bigint, clients bigint)")
+    c.execute("""insert into aum_reports values
+        ('100', 'ACME', 'CO', '2025-12', '2026-03-18', 7469.53, 9147, 2764),
+        ('100', 'ACME', 'CO', '2024-12', '2025-03-31', 5958.85, 7713, 2384),
+        ('100', 'ACME', 'CO', '2024-12', '2025-01-15', 5000.00, 7000, 2000),
+        ('100', 'ACME', 'CO', '2023-12', null, 4592.82, 6933, 2080)""")
+    c.close()
+
+
+def test_firm_profile_13f_positions_and_client_history(built_db):
+    _add_13f_and_reports(built_db)
+    c = data.connect(built_db)
+    try:
+        p = queries.firm_profile(c, "100")
+    finally:
+        c.close()
+    top = p["top_positions_13f"]
+    assert [t["name"] for t in top] == ["VOO", "NVIDIA CORP COM"]  # closed positions left out, largest first
+    assert top[0] == {"name": "VOO", "ticker": "VOO", "issuer": "VANGUARD INDEX FDS", "class": "S&P 500 ETF",
+                      "kind": "etf", "value_m": 5.0, "prev_value_m": 4.0, "shares_change_pct": 0.25,
+                      "status": "increased"}
+    assert top[1]["prev_value_m"] is None and top[1]["status"] == "new"
+    assert p["position_changes_13f"] == {"period": "2026-06-30", "prev_period": "2026-03-31", "new": 1,
+                                         "increased": 1, "decreased": 0, "unchanged": 0, "closed": 1}
+    h = p["client_history"]
+    assert [r["as_of"] for r in h] == ["2025-12", "2024-12", "2023-12"]  # one row per year: the latest filing
+    assert h[0]["clients"] == 2764 and h[0]["clients_change_pct"] == 0.1594 and h[0]["avg_account_k"] == 816.6
+    assert h[0]["aum_change_pct"] == 0.2535 and h[1]["clients_change_pct"] == 0.1462
+    assert h[2]["clients_change_pct"] is None
+
+
+def test_firm_profile_without_new_13f_columns(con):
+    # old releases: f13_positions without ticker/status, no aum_reports -> the new keys are simply absent
+    p = queries.firm_profile(con, "100")
+    assert "top_positions_13f" not in p and "client_history" not in p

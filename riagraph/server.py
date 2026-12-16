@@ -220,7 +220,9 @@ def build_server(hosted=None):
     def firm_profile(crd: Annotated[str, Field(description="The firm's CRD number, as text (from search_firms).")],
                      ) -> dict[str, Any]:
         """Everything on one firm by CRD: owners and ownership changes, custodians, private funds, AUM nowcast and
-        organic growth, 13F, 401(k) plans, Form ADV services/fees/client types, brochure fields, headcount, teams joined/lost, recent events."""
+        organic growth, clients and accounts by year with year-over-year change, 13F by quarter, top 13F positions
+        (ticker, value, change since last quarter) and counts of new/increased/decreased/closed positions, 401(k)
+        plans, Form ADV services/fees/client types, brochure fields, headcount, teams joined/lost, recent events."""
         return run(queries.firm_profile, crd)
 
     @srv.tool(annotations=ann("Search advisors"))
