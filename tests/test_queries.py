@@ -124,6 +124,19 @@ def test_mcp_server_lists_and_calls_tools(built_db, monkeypatch):
     assert res.structured_content["firms"][0]["crd"] == "200"
 
 
+def test_mcp_server_reports_package_version():
+    from mcp import Client
+
+    from riagraph import __version__, server
+
+    async def go():
+        async with Client(server.build_server()) as c:
+            return c.server_info
+
+    info = asyncio.run(go())
+    assert info.name == "riagraph" and info.version == __version__ != ""
+
+
 def test_mcp_chart_tool(built_db, tmp_path, monkeypatch):
     from mcp import Client
 

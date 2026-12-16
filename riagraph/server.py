@@ -8,7 +8,7 @@ from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
-from riagraph import data, queries
+from riagraph import __version__, data, queries
 
 INSTRUCTIONS = """RIAGraph: every SEC and state registered investment adviser (RIA), its reps, owners, custodians,
 private funds, AUM history and organic growth, 13F holdings, 401(k) plans, Form D private placements, advisor
@@ -77,7 +77,7 @@ def build_server(hosted=None):
     if hosted:
         instructions = HOSTED_INSTRUCTIONS + ("\nFor a list to load into Clay, Apollo or a spreadsheet, use export_csv: "
                                               "it returns a download link to give the user." if hosted.export_dir else "")
-    srv = MCPServer("riagraph", instructions=instructions)
+    srv = MCPServer("riagraph", instructions=instructions, version=__version__)
     slots = threading.BoundedSemaphore(hosted.max_inflight) if hosted else None
     # free-form SQL and charts may hold at most half the slots, so the fast purpose-built tools always have room
     sql_slots = threading.BoundedSemaphore(max(1, hosted.max_inflight // 2)) if hosted else None
