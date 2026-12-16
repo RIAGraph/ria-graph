@@ -46,3 +46,55 @@ def test_quarter_rollup_and_changes():
     assert q2["value_m"] == 0.0012 and q2["positions"] == 2 and q2["etf_share"] == 0.75
     assert q2["new_positions"] == 1 and q2["closed_positions"] == 1 and q2["value_change_pct"] == 0.2
     assert q2["top_families"] == "iShares 75%"
+
+
+def test_top_holdings_group_by_cusip_and_use_tickers():
+    # two Vanguard funds share an issuer name; they are separate holdings, named by ticker when known
+    pos = {("1", "2026-06-30"): [("VANGUARD INDEX FDS", "S&P 500 ETF", "922908363", 500.0, "etf", "Vanguard", 5),
+                                 ("VANGUARD INDEX FDS", "GROWTH ETF", "922908736", 300.0, "etf", "Vanguard", 3),
+                                 ("NVIDIA CORPORATION", "COM", "67066G104", 400.0, "stock", "", 4)]}
+    r = tf.rollup(pos, {"922908363": "VOO"})[0]
+    assert r["top_holdings"] == "VOO; NVIDIA CORPORATION COM; VANGUARD INDEX FDS GROWTH ETF"
+    assert tf.rollup(pos)[0]["top_holdings"].startswith("VANGUARD INDEX FDS S&P 500 ETF; ")
+
+
+def test_ticker_map_newest_file_wins(tmp_path):
+    import zipfile
+    for name, body in [("cnsfails202605a", "SETTLEMENT DATE|CUSIP|SYMBOL|QUANTITY (FAILS)|DESCRIPTION|PRICE\n"
+                                           "20260515|111111111|OLD|5|X CORP|1\n20260515|222222222|BBB|5|B|1\n"),
+                       ("cnsfails202611b", "SETTLEMENT DATE|CUSIP|SYMBOL|QUANTITY (FAILS)|DESCRIPTION|PRICE\n"
+                                           "20261116|111111111|NEW|5|X CORP|1\n20261116|bad|ZZZ|1|Y|1\n"
+                                           "20261116|333333333||1|NO SYMBOL|1\n")]:
+        with zipfile.ZipFile(tmp_path / f"{name}.zip", "w") as z:
+            z.writestr(f"{name}.txt", body)
+    assert tf.ticker_map(tmp_path) == {"111111111": "NEW", "222222222": "BBB"}
+
+
+def test_ftd_links_last_months():
+    html = "".join(f'<a href="/files/data/fails-deliver-data/cnsfails2026{m:02d}{h}.zip">' for m in range(1, 12)
+                   for h in "ab") + '<a href="/files/data/fails-deliver-data/cnsfails202412a.zip">'
+    links = tf.ftd_links(html, months=3)
+    assert [lk.rsplit("/", 1)[-1] for lk in links] == ["cnsfails202609a.zip", "cnsfails202609b.zip",
+                                                       "cnsfails202610a.zip", "cnsfails202610b.zip",
+                                                       "cnsfails202611a.zip", "cnsfails202611b.zip"]
+
+
+def test_position_changes_vs_previous_quarter():
+    prev = [("APPLE INC", "COM", "c1", 400.0, "stock", "", 10), ("MSFT", "COM", "c2", 300.0, "stock", "", 5),
+            ("ISHARES TR", "CORE S&P", "x1", 100.0, "etf", "iShares", 2), ("OLD CO", "COM", "c9", 50.0, "stock", "", 1),
+            ("APPLE INC", "COM", "c1", 100.0, "option", "", 1)]
+    cur = [("APPLE INC", "COM", "c1", 300.0, "stock", "", 6), ("APPLE INC", "COM", "c1", 300.0, "stock", "", 6),
+           ("MSFT", "COM", "c2", 330.0, "stock", "", 5), ("ISHARES TR", "CORE S&P", "x1", 90.0, "etf", "iShares", 1),
+           ("NEW CO", "COM", "c5", 70.0, "stock", "", 7)]
+    rows = {(r["cusip"], r["kind"]): r for r in tf.position_changes(cur, prev, {"c1": "AAPL"})}
+    a = rows[("c1", "stock")]  # two lines for the same CUSIP add up
+    assert (a["ticker"], a["value"], a["shares"], a["prev_value"], a["prev_shares"], a["status"]) == \
+        ("AAPL", 600, 12, 400, 10, "increased")
+    assert rows[("c2", "stock")]["status"] == "unchanged"  # same shares, price moved
+    assert rows[("x1", "etf")]["status"] == "decreased"
+    assert rows[("c5", "stock")]["status"] == "new" and rows[("c5", "stock")]["prev_value"] == ""
+    gone = rows[("c9", "stock")]
+    assert (gone["status"], gone["value"], gone["shares"], gone["prev_value"], gone["issuer"]) == \
+        ("closed", 0, 0, 50, "OLD CO")
+    assert rows[("c1", "option")]["status"] == "closed"  # options are kept apart from the stock
+    assert [r["status"] for r in tf.position_changes(cur[:1], None)] == ["new"]

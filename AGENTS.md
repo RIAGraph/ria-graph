@@ -19,6 +19,9 @@
   from (`method`); a `guessed_email` is unverified, so say so. Never present a guess as found.
 - Every answer includes `as_of` (the data date). Report it. The free release is monthly.
 - `aum_m` in `firms` is the last filed figure. `aum_nowcast.nowcast_m` is today's estimate.
+- `f13_positions` holds each RIA's latest 13F quarter, with `prev_value`/`prev_shares` from its previous filed quarter
+  (`prev_period`) and `status` (judged by shares). `ticker` is blank when unknown: name the holding by issuer + class.
+  Client counts by year are in `aum_reports` (`firm_profile.client_history` has the last 6).
 - In `teams` and `events`, `city` and `state` are where the advisor landed, not the firm's headquarters.
 - `banks_trust.rssd` is the Federal Reserve ID (joins `bank_trust_quarters`); `crd` is set only when the bank or
   trust company is also a registered adviser. State trust companies file no Call Report, so their figures are blank.

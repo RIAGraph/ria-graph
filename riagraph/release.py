@@ -122,8 +122,12 @@ TABLES = [
           "families and holdings, new/closed positions.", "13f/ria_quarters.csv.gz",
           ["crd", "period", "value_m", "positions", "etf_share", "stock_share", "option_share", "bond_share",
            "top_families", "top_holdings", "value_change_pct", "new_positions", "closed_positions"]),
-    Table("f13_positions", "Every 13F position of each RIA in its latest quarter (value in $).",
-          "13f/positions_latest.csv.gz", ["crd", "period", "issuer", "class", "cusip", "value", "kind", "family"]),
+    Table("f13_positions", "Every 13F position of each RIA in its latest quarter, one row per CUSIP and kind (value "
+          "in $), with ticker (from SEC fails-to-deliver data; blank when unknown), the value and shares in the RIA's "
+          "previous filed quarter (prev_period) and status: new | increased | decreased | unchanged (by shares, so "
+          "price moves don't count) | closed (held in prev_period, gone now; value 0).",
+          "13f/positions.csv.gz", ["crd", "period", "prev_period", "issuer", "class", "cusip", "ticker", "kind",
+                                   "family", "value", "shares", "prev_value", "prev_shares", "status"]),
     Table("f13_families", "ETF family by quarter: RIAs holding it and their total value ($M).", "13f/families.csv",
           ["family", "period", "rias", "value_m"]),
     Table("f13_filers", "13F filer (CIK) to RIA CRD, and how it was matched.", "13f/filers.csv",

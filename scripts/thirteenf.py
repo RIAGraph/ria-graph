@@ -10,13 +10,18 @@ normalized name match to a unique registered firm.
 Per CIK and quarter, the latest original 13F-HR (holdings or combination report) is used; amendments are skipped.
 VALUE is in thousands before 2023 and in dollars after (by filing date).
 
-  fetch                        download zips not yet in data/raw/13f/ (needs SEC_UA)
+Tickers come from the SEC fails-to-deliver data (CUSIP|SYMBOL, twice a month), the last 13 months, kept in
+data/raw/13f/ftd/; the newest file wins. A CUSIP that never had a fail has no ticker.
+
+  fetch                        download 13F zips and fails-to-deliver files not yet in data/raw/13f/ (needs SEC_UA)
   build --out data/13f/<date>
 Outputs:
   filers.csv            cik, crd, name, how matched
   ria_quarters.csv.gz   crd, period, value_m, positions, ETF/stock/option/bond shares, top ETF families, top
-                        holdings, value change vs last quarter, new and closed positions
-  positions_latest.csv.gz  every position of each RIA in its latest quarter
+                        holdings (by CUSIP, named by ticker), value change vs last quarter, new and closed positions
+  positions.csv.gz      every position of each RIA in its latest quarter, one row per CUSIP and kind, with the value
+                        and shares in its previous filed quarter and a status (new, increased, decreased, unchanged
+                        by shares; closed = held last quarter, gone now, value 0)
   families.csv          ETF family by quarter: RIAs holding it and total value
 """
 import argparse
@@ -36,6 +41,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "13f"
 PAGE = "https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets"
+FTD_PAGE = "https://www.sec.gov/data-research/sec-markets-data/fails-deliver-data"
+FTD = RAW / "ftd"
 csv.field_size_limit(10**8)
 
 FAMILIES = [("ISHARES", "iShares"), ("SELECT SECTOR SPDR", "SPDR"), ("SPDR", "SPDR"), ("VANGUARD", "Vanguard"),
@@ -89,8 +96,13 @@ def pick(subs, covers):
     return best
 
 
-def rollup(pos):
-    """{(crd, period): [(issuer, title, cusip, value $, kind, family)]} -> quarterly rows with changes."""
+def _label(issuer, title, cusip, tickers):
+    return (tickers or {}).get(cusip) or f"{issuer} {title}".strip()
+
+
+def rollup(pos, tickers=None):
+    """{(crd, period): [(issuer, title, cusip, value $, kind, family[, shares])]} -> quarterly rows with changes.
+    Top holdings are by CUSIP, named by ticker when `tickers` ({cusip: symbol}) has one."""
     rows, by_crd = [], collections.defaultdict(list)
     for (crd, period) in pos:
         by_crd[crd].append(period)
@@ -101,17 +113,18 @@ def rollup(pos):
             tot = sum(p[3] for p in ps)
             kind = collections.Counter()
             fam = collections.Counter()
-            hold = collections.Counter()
-            for issuer, title, cusip, v, k, f in ps:
+            hold, names = collections.Counter(), {}
+            for issuer, title, cusip, v, k, f, *_ in ps:
                 kind[k] += v
                 if f:
                     fam[f] += v
-                hold[issuer] += v
+                hold[cusip] += v
+                names.setdefault(cusip, _label(issuer, title, cusip, tickers))
             cusips = {p[2] for p in ps}
             r = {"crd": crd, "period": period, "value_m": round(tot / 1e6, 4), "positions": len(cusips),
                  **{f"{k}_share": round(kind[k] / tot, 4) if tot else "" for k in ("etf", "stock", "option", "bond")},
                  "top_families": "; ".join(f"{f} {v / tot:.0%}" for f, v in fam.most_common(3)) if tot else "",
-                 "top_holdings": "; ".join(h for h, _ in hold.most_common(5)),
+                 "top_holdings": "; ".join(names[c] for c, _ in hold.most_common(5)),
                  "value_change_pct": "", "new_positions": "", "closed_positions": ""}
             if prev is not None:
                 ptot, pcus = prev
@@ -121,6 +134,66 @@ def rollup(pos):
             rows.append(r)
             prev = (tot, cusips)
     return rows
+
+
+def _sum(ps):
+    """[(issuer, title, cusip, value, kind, family[, shares])] -> {(cusip, kind): [issuer, title, family, value, shares]}"""
+    out = {}
+    for issuer, title, cusip, v, k, f, *rest in ps:
+        a = out.setdefault((cusip, k), [issuer, title, f, 0.0, 0.0])
+        a[3] += v
+        a[4] += _num(rest[0]) if rest else 0.0
+    return out
+
+
+def _num(x):
+    try:
+        return float(x or 0)
+    except ValueError:
+        return 0.0
+
+
+def position_changes(cur, prev, tickers=None):
+    """This quarter's positions against the previous filed quarter's (None = no earlier 13F): one row per
+    (cusip, kind), closed positions included with value 0. Status is judged by shares, so price moves don't count."""
+    now, before = _sum(cur), _sum(prev or [])
+    rows = []
+    for key in list(now) + [k for k in before if k not in now]:
+        cusip, kind = key
+        n, b = now.get(key), before.get(key)
+        issuer, title, fam = (n or b)[:3]
+        if n is None:
+            status = "closed"
+        elif b is None:
+            status = "new"
+        else:
+            status = "increased" if n[4] > b[4] else "decreased" if n[4] < b[4] else "unchanged"
+        rows.append({"issuer": issuer, "class": title, "cusip": cusip, "ticker": (tickers or {}).get(cusip, ""),
+                     "kind": kind, "family": fam, "value": round(n[3]) if n else 0, "shares": round(n[4]) if n else 0,
+                     "prev_value": round(b[3]) if b else "", "prev_shares": round(b[4]) if b else "",
+                     "status": status})
+    return rows
+
+
+def ftd_links(html, months=13):
+    """Fails-to-deliver zip links for the newest `months` months on the SEC page, oldest first."""
+    links = sorted(set(re.findall(r'href="([^"]*cnsfails(\d{6})[ab]?\.zip)"', html)), key=lambda x: x[0])
+    keep = sorted({m for _, m in links})[-months:]
+    return [h for h, m in links if m in keep]
+
+
+def ticker_map(folder=None):
+    """{cusip: symbol} from the fails-to-deliver zips in `folder`; files are read oldest first so the newest wins."""
+    out = {}
+    for zp in sorted(Path(folder or FTD).glob("cnsfails*.zip")):
+        with zipfile.ZipFile(zp) as z:
+            for name in z.namelist():
+                with z.open(name) as fh:
+                    for line in io.TextIOWrapper(fh, encoding="latin-1", newline=""):
+                        f = line.rstrip("\r\n").split("|")
+                        if len(f) >= 3 and len(f[1]) == 9 and f[2].strip() and f[1] != "CUSIP":
+                            out[f[1]] = f[2].strip()
+    return out
 
 
 # --- matching ---------------------------------------------------------------------------------------------------
@@ -193,6 +266,20 @@ def fetch():
         tmp.rename(dest)
         print(f"fetched {dest.name}", flush=True)
     print(f"{len(links)} data sets listed")
+    fetch_tickers()
+
+
+def fetch_tickers():
+    FTD.mkdir(parents=True, exist_ok=True)
+    links = ftd_links(_get(FTD_PAGE).read().decode())
+    for href in links:
+        dest = FTD / href.rsplit("/", 1)[-1]
+        if dest.exists():
+            continue
+        with _get("https://www.sec.gov" + href) as r:
+            dest.write_bytes(r.read())
+        print(f"fetched {dest.name}", flush=True)
+    print(f"{len(links)} fails-to-deliver files listed")
 
 
 def _tsv(z, name):
@@ -247,12 +334,15 @@ def build(out):
                 v = dollars(r["VALUE"], datetime.fromisoformat(filed).strftime("%d-%b-%Y").upper())
                 k, fam = classify(r["NAMEOFISSUER"], r["TITLEOFCLASS"], r["SSHPRNAMTTYPE"], r["PUTCALL"])
                 pos[(crd, period)].append((r["NAMEOFISSUER"].strip(), r["TITLEOFCLASS"].strip(), r["CUSIP"].strip(),
-                                           v, k, fam))
+                                           v, k, fam, r["SSHPRNAMT"]))
         print(f"read {zp.name}: {len(pos):,} RIA-quarters so far", flush=True)
-    rows = rollup(pos)
-    latest = {}
+    tickers = ticker_map()
+    print(f"tickers: {len(tickers):,} CUSIPs", flush=True)
+    rows = rollup(pos, tickers)
+    periods = collections.defaultdict(list)
     for crd, period in pos:
-        latest[crd] = max(latest.get(crd, ""), period)
+        periods[crd].append(period)
+    latest = {crd: sorted(ps)[-2:] for crd, ps in periods.items()}  # [previous,] latest
     fam_rows = collections.defaultdict(lambda: [set(), 0.0])
     for (crd, period), ps in pos.items():
         for p in ps:
@@ -269,16 +359,19 @@ def build(out):
     w("filers.csv", [{"cik": c, "crd": m[0], "how": m[1], "name": filers[c]["name"]} for c, m in matched.items()],
       ["cik", "crd", "how", "name"])
     w("ria_quarters.csv.gz", sorted(rows, key=lambda r: (r["crd"], r["period"])), list(rows[0]))
-    w("positions_latest.csv.gz", [{"crd": crd, "period": p, "issuer": x[0], "class": x[1], "cusip": x[2],
-                                   "value": round(x[3]), "kind": x[4], "family": x[5]}
-                                  for crd, p in latest.items() for x in pos[(crd, p)]],
-      ["crd", "period", "issuer", "class", "cusip", "value", "kind", "family"])
+    pcols = ["crd", "period", "prev_period", "issuer", "class", "cusip", "ticker", "kind", "family", "value", "shares",
+             "prev_value", "prev_shares", "status"]
+    w("positions.csv.gz", [{"crd": crd, "period": ps[-1], "prev_period": ps[0] if len(ps) == 2 else "", **r}
+                           for crd, ps in latest.items()
+                           for r in position_changes(pos[(crd, ps[-1])], pos[(crd, ps[0])] if len(ps) == 2 else None,
+                                                     tickers)], pcols)
     w("families.csv", [{"family": f, "period": p, "rias": len(v[0]), "value_m": round(v[1] / 1e6, 1)}
                        for (f, p), v in sorted(fam_rows.items())], ["family", "period", "rias", "value_m"])
     last_q = max(r["period"] for r in rows)
     summary = {"built": date.today().isoformat(), "zips": len(zips), "filers": len(filers), "matched": len(matched),
                "match_how": dict(collections.Counter(h for _, h in matched.values())), "ria_quarters": len(rows),
-               "latest_period": last_q, "rias_latest_period": sum(r["period"] == last_q for r in rows)}
+               "latest_period": last_q, "rias_latest_period": sum(r["period"] == last_q for r in rows),
+               "tickers": len(tickers)}
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
     return summary

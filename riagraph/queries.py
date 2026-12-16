@@ -35,6 +35,12 @@ def _has(con, table):
     return con.execute("select count(*) from information_schema.tables where table_name = ?", [table]).fetchone()[0]
 
 
+def _has_cols(con, table, cols):
+    have = {r[0] for r in con.execute("select column_name from information_schema.columns where table_name = ?",
+                                      [table]).fetchall()}
+    return set(cols) <= have
+
+
 def as_of(con):
     r = con.execute("select value from _meta where key = 'as_of'").fetchone()
     return r[0] if r else None
@@ -208,6 +214,30 @@ def firm_profile(con, crd):
     if _has(con, "f13_quarters"):
         out["holdings_13f"] = _rows(con, "select period, value_m, positions, etf_share, top_families, top_holdings "
                                          "from f13_quarters where crd = ? order by period desc limit 4", [crd])
+    if _has_cols(con, "f13_positions", ["ticker", "prev_value", "prev_shares", "status", "prev_period"]):
+        out["top_positions_13f"] = _rows(con, """
+            select coalesce(nullif(ticker, ''), trim(issuer || ' ' || coalesce(class, ''))) as name, ticker, issuer,
+                   class, kind, round(value / 1e6, 2) as value_m, round(prev_value / 1e6, 2) as prev_value_m,
+                   case when prev_shares > 0 then round(shares / prev_shares - 1, 4) end as shares_change_pct, status
+            from f13_positions where crd = ? and status <> 'closed' order by value desc limit 10""", [crd])
+        ch = _one(con, """select max(period) as period, max(prev_period) as prev_period,
+                count(*) filter (status = 'new') as new, count(*) filter (status = 'increased') as increased,
+                count(*) filter (status = 'decreased') as decreased,
+                count(*) filter (status = 'unchanged') as unchanged, count(*) filter (status = 'closed') as closed
+            from f13_positions where crd = ?""", [crd])
+        if ch and ch["period"]:
+            out["position_changes_13f"] = ch
+    if _has(con, "aum_reports"):
+        hist = _rows(con, """
+            with r as (select as_of, aum_m, clients, accounts from aum_reports where crd = ?
+                       qualify row_number() over (partition by as_of order by filed desc nulls last) = 1)
+            select as_of, aum_m, clients, accounts,
+                   case when accounts > 0 then round(aum_m * 1000 / accounts, 1) end as avg_account_k,
+                   round(clients / nullif(lag(clients) over w, 0) - 1, 4) as clients_change_pct,
+                   round(aum_m / nullif(lag(aum_m) over w, 0) - 1, 4) as aum_change_pct
+            from r window w as (order by as_of) order by as_of desc limit 6""", [crd])
+        if hist:
+            out["client_history"] = hist
     if _has(con, "f5500_ria_plans"):
         out["retirement_plans"] = _rows(con, "select * exclude (crd) from f5500_ria_plans where crd = ? "
                                              "order by year desc limit 5", [crd])
