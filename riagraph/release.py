@@ -89,6 +89,14 @@ TABLES = [
           ["crd", "year", "filed", "city", "state", "country", "zip", "employees"]),
     Table("adv_successions", "Form ADV Section 4 (2011-2024): firms that took over another adviser's business.",
           "adv/successions.csv", ["crd", "year", "filed", "acquired_firm", "acquired_crd"]),
+    Table("adv_items", "Form ADV Items 5-7 per firm and year: services (5G), client types (5D), compensation (5E), "
+          "other businesses (6A), affiliated financial firms (7A), wrap (5I), separately managed account asset mix "
+          "in % (5K(1)), flags broker_dealer / bd_affiliate / insurance (1 = yes) and short search tags. "
+          "year='current' is the latest SEC monthly file (SEC-registered firms only).", "adv/items.csv.gz",
+          ["crd", "year", "filed", "services", "services_other", "client_types", "compensation", "other_business",
+           "affiliations", "broker_dealer", "bd_affiliate", "insurance", "wrap", "sma_equity_pct",
+           "sma_fixed_income_pct", "sma_derivatives_pct", "sma_funds_pct", "sma_private_funds_pct", "sma_cash_pct",
+           "sma_other_pct", "tags"]),
     Table("aum_reports", "Every AUM figure a firm reported to the SEC ($M), with accounts, clients and the share of "
           "AUM from individuals, funds, discretionary accounts.", "aum/reports.csv.gz",
           ["crd", "name", "state", "as_of", "filed", "aum_m", "accounts", "clients", "indiv_share", "fund_share",
