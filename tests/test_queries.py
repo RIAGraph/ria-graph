@@ -127,9 +127,11 @@ def test_mcp_server_lists_and_calls_tools(built_db, monkeypatch):
         async with Client(srv) as c:
             names = {t.name for t in (await c.list_tools()).tools}
             res = await c.call_tool("search_firms", {"name": "beta"})
-            return names, res
+            tagged = await c.call_tool("search_firms", {"tag": "pension consulting"})
+            return names, res, tagged
 
-    names, res = asyncio.run(go())
+    names, res, tagged = asyncio.run(go())
+    assert [f["crd"] for f in json.loads(tagged.content[0].text)["firms"]] == ["100"]
     assert {"data_status", "update_data", "describe_tables", "sql", "search_firms", "firm_profile",
             "search_people", "person_profile", "recent_events", "team_moves"} <= names
     assert not res.is_error

@@ -203,17 +203,22 @@ def build_server(hosted=None):
                                                           "adviser).")] = None,
             min_aum_m: Annotated[float | None, Field(description="Smallest AUM in $ millions (1000 = $1B).")] = None,
             max_aum_m: Annotated[float | None, Field(description="Largest AUM in $ millions.")] = None,
+            tag: Annotated[str | None, Field(description="A service, fee, client or business tag from the firm's "
+                                                         "latest Form ADV (Items 5-7), e.g. 'financial planning', "
+                                                         "'hybrid', 'insurance', 'pension consulting', "
+                                                         "'performance fee', 'private funds'.")] = None,
             limit: Annotated[int, Field(description=_LIMIT.format(25, 500))] = 25) -> dict[str, Any]:
-        """Find firms by name (partial), state (2 letters), city, kind (sec|state|era) and AUM range in $ millions.
-        Largest first."""
+        """Find firms by name (partial), state (2 letters), city, kind (sec|state|era), AUM range in $ millions,
+        and Form ADV tag (services, fees, client types, hybrid/insurance/bank and other businesses). Largest
+        first."""
         return run(queries.search_firms, name=name, state=state, city=city, kind=kind, min_aum_m=min_aum_m,
-                   max_aum_m=max_aum_m, limit=limit)
+                   max_aum_m=max_aum_m, tag=tag, limit=limit)
 
     @srv.tool(annotations=ann("Firm profile"))
     def firm_profile(crd: Annotated[str, Field(description="The firm's CRD number, as text (from search_firms).")],
                      ) -> dict[str, Any]:
         """Everything on one firm by CRD: owners and ownership changes, custodians, private funds, AUM nowcast and
-        organic growth, 13F, 401(k) plans, brochure fields, headcount, teams joined/lost, recent events."""
+        organic growth, 13F, 401(k) plans, Form ADV services/fees/client types, brochure fields, headcount, teams joined/lost, recent events."""
         return run(queries.firm_profile, crd)
 
     @srv.tool(annotations=ann("Search advisors"))
