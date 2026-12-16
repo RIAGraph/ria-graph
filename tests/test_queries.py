@@ -34,7 +34,21 @@ def test_firm_profile(con):
     assert p["current_people"] == 2
     assert [t["team_id"] for t in p["teams_joined"]] == ["T1"]
     assert {e["type"] for e in p["recent_events"]} == {"advisor_move", "aum_change"}
+    assert p["services"]["year"] == "current" and p["services"]["bd_affiliate"] == 1
+    assert p["services"]["bd_reps"] == 4
+    assert "pension consulting" in p["services"]["tags"] and p["services"]["sma_equity_pct"] == 70
     assert queries.firm_profile(con, "nope") == {"error": "no firm with CRD nope"}
+
+
+def test_search_firms_by_tag(con):
+    # the latest row per firm counts: 100's current filing has pension consulting, 200's 2024 filing has
+    # retirement plans; 100's older 2024 row must not match on its own
+    assert [f["crd"] for f in queries.search_firms(con, tag="pension consulting")["firms"]] == ["100"]
+    assert {f["crd"] for f in queries.search_firms(con, tag="AUM FEE")["firms"]} == {"100", "200"}
+    assert queries.search_firms(con, tag="hybrid", name="acme")["total"] == 1
+    assert queries.search_firms(con, tag="affiliated broker-dealer")["total"] == 1
+    assert queries.search_firms(con, tag="retirement plans")["firms"][0]["tags"].startswith("institutional")
+    assert queries.search_firms(con, tag="nothing like this")["total"] == 0
 
 
 def test_people(con):
@@ -115,9 +129,11 @@ def test_mcp_server_lists_and_calls_tools(built_db, monkeypatch):
         async with Client(srv) as c:
             names = {t.name for t in (await c.list_tools()).tools}
             res = await c.call_tool("search_firms", {"name": "beta"})
-            return names, res
+            tagged = await c.call_tool("search_firms", {"tag": "pension consulting"})
+            return names, res, tagged
 
-    names, res = asyncio.run(go())
+    names, res, tagged = asyncio.run(go())
+    assert [f["crd"] for f in json.loads(tagged.content[0].text)["firms"]] == ["100"]
     assert {"data_status", "update_data", "describe_tables", "sql", "search_firms", "firm_profile",
             "search_people", "person_profile", "recent_events", "team_moves"} <= names
     assert not res.is_error

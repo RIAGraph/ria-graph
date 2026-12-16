@@ -52,8 +52,8 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 
 | Tool | What it does |
 |---|---|
-| `search_firms` | Search by name, state, city, kind (SEC/state/exempt) and AUM range |
-| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, 13F, 401(k) plans, brochure fields, teams joined/lost, events |
+| `search_firms` | Search by name, state, city, kind (SEC/state/exempt), AUM range and Form ADV tag (e.g. financial planning, hybrid, affiliated broker-dealer, insurance, pension consulting, performance fee) |
+| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, 13F, 401(k) plans, Form ADV services, fees and client types, brochure fields, teams joined/lost, events |
 | `search_people` / `person_profile` | Reps by name, firm or state; job history, role and ownership, team moves, private placements sold |
 | `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |
 | `team_moves` | Teams that moved together, by receiving firm state, AUM, date or one firm (joined/left), with member names |
@@ -114,7 +114,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `iapd.py` | Every registered rep's job history (`snapshot`), firm AUM and staff history since 2014 (`firm-history`) | IAPD compilation feeds, SEC monthly RIA files |
 | `events.py` | Daily events: new registrations, withdrawals, advisor moves/joins/departures, SEC↔state switches, name changes, 25%+ AUM changes | IAPD feeds, diffed day over day |
 | `teams.py` | Groups of advisors who moved between the same two firms together | IAPD job history |
-| `adv_fetch.py` + `adv_schedules.py` | Owners (Schedules A/B) and ownership changes, officer/owner/advisor roles, custodians (5K3), private funds with auditor/administrator/custodian/prime broker (7B1), wrap programs (5I2), offices (1F), successions | SEC bulk Form ADV 2011–2024 + each firm's current ADV PDF |
+| `adv_fetch.py` + `adv_schedules.py` | Owners (Schedules A/B) and ownership changes, officer/owner/advisor roles, custodians (5K3), private funds with auditor/administrator/custodian/prime broker (7B1), wrap programs (5I2), offices (1F), successions; services, client types, fees, other businesses and search tags from Items 5–7 (`adv_items`; SEC-registered firms only) | SEC bulk Form ADV 2011–2024 + each firm's current ADV PDF |
 | `aum_model.py` | AUM nowcast between filings, organic growth (net of market), peer growth percentile, ratios (AUM per advisor, clients per advisor, average account, HNW share) | SEC RIA files, FRED, Ken French data library |
 | `thirteenf.py` | Per RIA per quarter: 13F value, positions, ETF/stock/option mix, top ETF families, new/closed positions | SEC Form 13F data sets |
 | `form_d.py` | Private offerings since 2008: issuers, broker-dealers and reps paid to sell them, executives, links to RIAs | SEC Form D data sets |

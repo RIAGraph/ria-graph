@@ -6,6 +6,12 @@
   For anything else, call `describe_tables` once, then `sql` (DuckDB dialect, read-only).
 - Units: `_m` = $ millions, `_b` = $ billions, `_k` = $ thousands, other money columns are dollars. CRDs are text.
   In `adv_*` tables, `year='current'` is the live Form ADV filing.
+- To find firms by what they do (financial planning, hybrid, insurance, pension consulting, performance fee,
+  private funds...), use `search_firms(tag=...)`. `hybrid` = the firm is a broker-dealer, or it advises individuals
+  and its employees are broker-dealer reps (`bd_reps`, ADV 5B(2)); `affiliated broker-dealer` = a related BD (7A1), often a fund
+  distributor. Say which one you used. Tags come from `adv_items` (Form ADV Items 5-7), latest row per
+  firm. Both sources (SEC bulk 2011-2024, SEC monthly file for `current`) cover SEC-registered firms only: a state
+  firm has tags only if it was once SEC-registered, so a tag search misses most state firms.
 - For trends, rankings or comparisons, or whenever the user asks for a chart or graph, use `chart`. It takes SQL with
   x first and the number second; order and LIMIT the rows (15–30 read best). Put its `text_chart` in your reply in a
   code block, and give the HTML `path`.

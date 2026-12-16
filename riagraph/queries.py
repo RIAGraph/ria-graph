@@ -127,7 +127,13 @@ def export_csv(con, query, path=None, name=None, stream=None, max_rows=None):
         return {"error": f"{type(e).__name__}: {e}"}
     return {"as_of": as_of(con), "path": str(path), "rows": n, "truncated": cut, "columns": names}
 
-def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=None, max_aum_m=None, limit=25):
+# each firm's newest adv_items row ('current' sorts after any year)
+LATEST_TAGS = ("select crd, tags from adv_items qualify row_number() over (partition by crd order by "
+               "(year = 'current') desc, year desc) = 1")
+
+
+def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=None, max_aum_m=None, tag=None,
+                 limit=25):
     where, p = [], []
     if name:
         where.append("name ilike ?")
@@ -147,11 +153,18 @@ def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=Non
     if max_aum_m is not None:
         where.append("aum_m <= ?")
         p.append(max_aum_m)
+    tags = _has(con, "adv_items")
+    if tag:
+        if not tags:
+            return {"error": "firm tags (adv_items) are not in this release"}
+        where.append("t.tags ilike ?")
+        p.append(f"%{tag.strip()}%")
     limit = max(1, min(int(limit), 500))
     w = f"where {' and '.join(where)}" if where else ""
-    firms = _rows(con, f"select crd, name, kind, aum_m, advisors, staff, city, state, website, last_filed from firms "
-                       f"{w} order by aum_m desc nulls last, name limit {limit}", p)
-    total = con.execute(f"select count(*) from firms {w}", p).fetchone()[0]
+    src = f"firms left join ({LATEST_TAGS}) t using (crd)" if tags else "firms"
+    cols = "crd, name, kind, aum_m, advisors, staff, city, state, website, last_filed" + (", t.tags" if tags else "")
+    firms = _rows(con, f"select {cols} from {src} {w} order by aum_m desc nulls last, name limit {limit}", p)
+    total = con.execute(f"select count(*) from {src} {w}", p).fetchone()[0]
     return {"as_of": as_of(con), "total": total, "firms": firms}
 
 
@@ -177,6 +190,8 @@ def firm_profile(con, crd):
     if _has(con, "adv_private_funds"):
         out["private_funds"] = _rows(con, latest_year("adv_private_funds", "order by gav desc nulls last limit 25"),
                                      [crd, crd])
+    if _has(con, "adv_items"):
+        out["services"] = _one(con, latest_year("adv_items"), [crd, crd])
     if _has(con, "adv_wrap_programs"):
         out["wrap_programs"] = _rows(con, latest_year("adv_wrap_programs"), [crd, crd])
     if _has(con, "adv_successions"):

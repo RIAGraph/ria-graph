@@ -82,6 +82,20 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
          [["1", "JANE DOE", "100", "ACME WEALTH", "owner", "CEO", "E", "75%+", "0.6", "Y"]])
     _csv(adv / "custodians.csv.gz", ["crd", "year", "filed", "custodian", "sec_number", "amount"],
          [["100", "current", "2025-03-01", "SCHWAB", "008-12345", "900000000"]])
+    _csv(adv / "items.csv.gz",
+         ["crd", "year", "filed", "services", "services_other", "client_types", "compensation", "other_business",
+          "affiliations", "broker_dealer", "bd_affiliate", "bd_reps", "insurance", "wrap", "sma_equity_pct",
+          "sma_fixed_income_pct", "sma_derivatives_pct", "sma_funds_pct", "sma_private_funds_pct", "sma_cash_pct",
+          "sma_other_pct", "tags"],
+         [["100", "2024", "2024-03-01", "financial planning", "", "individuals", "percent of AUM", "", "", "0", "0", "",
+           "0", "0", "", "", "", "", "", "", "", "financial planning; aum fee"],
+          ["100", "current", "2025-03-01", "financial planning; pension consulting", "", "individuals",
+           "percent of AUM", "insurance broker or agent", "broker-dealer", "0", "1", "4", "1", "0", "70", "30", "", "",
+           "", "", "", "financial planning; pension consulting; aum fee; hybrid; affiliated broker-dealer; insurance; "
+           "equities; fixed income"],
+          ["200", "2024", "2024-03-01", "portfolio management (institutions)", "", "pension and profit sharing plans",
+           "percent of AUM", "", "", "0", "0", "", "0", "0", "", "", "", "", "", "", "",
+           "institutional; aum fee; retirement plans"]])
     _csv(root / "aum" / d / "nowcast.csv",
          ["crd", "name", "state", "last_as_of", "last_filed", "last_aum_m", "months_since", "market_roll_m",
           "nowcast_m", "low_m", "high_m", "organic_rate_est", "last_organic_pct"],

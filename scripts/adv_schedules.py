@@ -16,6 +16,10 @@ Outputs (one row per firm and year for history, `year` = "current" for the IAPD 
   wrap_programs.csv.gz   5.I.(2) wrap programs the firm manages money in, with sponsor
   offices.csv.gz         1.F other offices, with advisory headcount
   successions.csv        Section 4 (bulk only): firms that took over another adviser's business
+  items.csv.gz           Items 5D/5E/5G/5I/5K(1)/6A/7A: services, client types, fees, other businesses, affiliations,
+                         SMA asset mix and short search tags. `current` comes from the newest SEC monthly
+                         registered-adviser file (data/raw/sec_ria_history/iaMMDDYY.zip; SEC-registered firms only,
+                         because the IAPD text drops checkboxes).
 """
 import argparse
 import collections
@@ -31,6 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BULK = ROOT / "data" / "raw" / "adv_bulk"
+MONTHLY_DIR = ROOT / "data" / "raw" / "sec_ria_history"
 PEOPLE = ROOT / "data" / "events" / "snapshot" / "people.json.gz"
 FIRMS = ROOT / "data" / "events" / "snapshot" / "firms.json.gz"
 OWNER_CODES = {"A", "B", "C", "D", "E", "F"}  # 5%+ (F: GP/trustee/manager on Schedule B)
@@ -345,6 +350,175 @@ def _num(s):
         return None
 
 
+
+# --- Items 5/6/7: services, clients, fees, other businesses, affiliations, SMA asset mix (firm tags) ---------------
+
+SERVICES = ["financial planning", "portfolio management (individuals)", "portfolio management (investment companies)",
+            "portfolio management (pooled vehicles)", "portfolio management (institutions)", "pension consulting",
+            "selection of other advisers", "newsletters", "security ratings or pricing", "market timing",
+            "educational seminars", "other"]
+COMPENSATION = ["percent of AUM", "hourly charges", "subscription fees", "fixed fees", "commissions",
+                "performance fees", "other"]
+CLIENTS = dict(zip("abcdefghijklmn", [
+    "individuals", "high net worth individuals", "banks or thrifts", "investment companies",
+    "business development companies", "pooled investment vehicles", "pension and profit sharing plans",
+    "charitable organizations", "state or municipal governments", "other investment advisers", "insurance companies",
+    "sovereign wealth funds", "corporations or other businesses", "other"]))
+OTHER_BUSINESS = ["broker-dealer", "registered representative of a broker-dealer",
+                  "commodity pool operator or trading adviser", "futures commission merchant",
+                  "real estate broker, dealer or agent", "insurance broker or agent", "bank", "trust company",
+                  "municipal advisor", "security-based swap dealer", "major security-based swap participant",
+                  "accountant or accounting firm", "lawyer or law firm", "other financial product salesperson"]
+AFFILIATIONS = ["broker-dealer", "other investment adviser", "municipal advisor", "security-based swap dealer",
+                "major security-based swap participant", "commodity pool operator or trading adviser",
+                "futures commission merchant", "bank or thrift", "trust company", "accountant or accounting firm",
+                "lawyer or law firm", "insurance company or agency", "pension consultant",
+                "real estate broker or dealer", "sponsor of limited partnerships",
+                "sponsor of pooled investment vehicles"]
+ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"]
+SMA = {"equity": ["i", "ii"], "fixed_income": ["iii", "iv", "v", "vi", "vii"], "derivatives": ["viii"],
+       "funds": ["ix"], "private_funds": ["x"], "cash": ["xi"], "other": ["xii"]}
+SMA_TAG = {"equity": "equities", "fixed_income": "fixed income", "funds": "mutual funds/etfs",
+           "private_funds": "private funds", "derivatives": "derivatives", "cash": "cash"}
+SERVICE_TAG = {1: "financial planning", 2: "portfolio management", 3: "fund management", 4: "private funds",
+               5: "institutional", 6: "pension consulting", 7: "manager selection", 8: "newsletters",
+               11: "seminars"}
+COMP_TAG = {1: "aum fee", 2: "hourly fee", 3: "subscription fee", 4: "flat fee", 5: "commissions",
+            6: "performance fee"}
+CLIENT_TAG = {"b": "high net worth", "f": "private funds", "g": "retirement plans", "h": "charities",
+              "i": "government"}
+# hybrid = the firm itself is a broker-dealer (6A1/6A2), or it advises individuals (5G1/5G2) and has employees who
+# are BD reps (5B2 > 0). Without the individuals test, fund managers' wholesalers count. Set in items_row. An
+# affiliated broker-dealer (7A1, often a fund distributor) gets its own tag.
+FLAG_TAGS = [("affiliated broker-dealer", ["7A1"]), ("insurance", ["6A6", "7A12"]),
+             ("bank/trust", ["6A7", "6A8", "7A8", "7A9"]), ("cpa firm", ["6A12", "7A10"]),
+             ("law firm", ["6A13", "7A11"]), ("real estate", ["6A5", "7A14"]), ("private funds", ["7A16"])]
+SMA_TAG_MIN = 10
+ITEM_FIELDS = ["crd", "year", "filed", "services", "services_other", "client_types", "compensation",
+               "other_business", "affiliations", "broker_dealer", "bd_affiliate", "bd_reps", "insurance", "wrap",
+               *[f"sma_{k}_pct" for k in SMA], "tags"]
+
+
+def _amount(s):
+    s = (s or "").replace(",", "").replace("$", "").replace("%", "").strip()
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def bulk_getter(base, k1):
+    """Key lookup over one bulk Base_A row (+ its Schedule D 5K(1) row). Keys: '5G1', '5G12-Other', '5D.a.1',
+    'SMA.vi'."""
+    k1 = k1 or {}
+
+    def get(key):
+        if key.startswith("5D."):
+            _, letter, part = key.split(".")
+            return base.get(f"5D{part}{letter}", "")
+        if key.startswith("SMA."):
+            r = key[4:]
+            for k in (f"5K(1)(a)({r})EOY", f"5K(1)(a){r})EOY", f"5K(1)(b)({r})"):
+                if k1.get(k, "").strip():
+                    return k1[k]
+            return ""
+        return base.get(key, "")
+    return get
+
+
+def monthly_getter(row):
+    """Same keys over one row of the SEC monthly registered-adviser file (iaMMDDYY.csv)."""
+    def get(key):
+        if key.startswith("5D."):
+            _, letter, part = key.split(".")
+            return row.get(f"5D({letter})({part})", "")
+        if key.startswith("SMA."):
+            r = key[4:]
+            for k in (f"5.K.(1)(a)({r}) end year percentage", f"5.K.(1)(b)({r}) end year percentage"):
+                if (row.get(k) or "").strip():
+                    return row[k]
+            return ""
+        m = re.match(r"(\d[A-Z])(\d+)(-Other)?$", key)
+        return row.get(f"{m[1]}({m[2]}){m[3] or ''}", "") if m else row.get(key, "")
+    return get
+
+
+def items_row(get):
+    """Form ADV Items 5D/5E/5G/5I/5K(1)/6A/7A -> one adv_items row (without crd/year/filed)."""
+    def yes(key):
+        return (get(key) or "").strip().upper() == "Y"
+
+    def picked(item, labels):
+        return [lab for i, lab in enumerate(labels, 1) if yes(f"{item}{i}")]
+
+    def has_client(letter):
+        n, few, aum = (get(f"5D.{letter}.{p}") or "" for p in (1, 2, 3))
+        return (_amount(n) or 0) > 0 or (_amount(aum) or 0) > 0 or few.strip().upper() in ("Y", "FEWER THAN 5 CLIENTS")
+
+    sma = {}
+    for k, romans in SMA.items():
+        vals = [v for v in (_amount(get(f"SMA.{r}")) for r in romans) if v is not None]
+        sma[k] = round(sum(vals), 1) if vals else None
+    clients = [lab for letter, lab in CLIENTS.items() if has_client(letter)]
+    bd_reps = _amount(get("5B2"))
+    bd_reps = int(bd_reps) if bd_reps is not None else None
+    hybrid = yes("6A1") or yes("6A2") or ((bd_reps or 0) > 0 and (yes("5G1") or yes("5G2")))
+    tags = [t for i, t in SERVICE_TAG.items() if yes(f"5G{i}")]
+    tags += [t for i, t in COMP_TAG.items() if yes(f"5E{i}")]
+    tags += [t for letter, t in CLIENT_TAG.items() if has_client(letter)]
+    tags += ["hybrid"] if hybrid else []
+    tags += [t for t, keys in FLAG_TAGS if any(yes(k) for k in keys)]
+    tags += ["wrap programs"] if yes("5I1") else []
+    tags += [SMA_TAG[k] for k in SMA_TAG if (sma[k] or 0) >= SMA_TAG_MIN]
+    return {"services": _join(picked("5G", SERVICES)), "services_other": (get("5G12-Other") or "").strip(),
+            "client_types": _join(clients), "compensation": _join(picked("5E", COMPENSATION)),
+            "other_business": _join(picked("6A", OTHER_BUSINESS)), "affiliations": _join(picked("7A", AFFILIATIONS)),
+            "broker_dealer": int(yes("6A1") or yes("6A2")), "bd_affiliate": int(yes("7A1")), "bd_reps": bd_reps,
+            "insurance": int(yes("6A6") or yes("7A12")), "wrap": int(yes("5I1")),
+            **{f"sma_{k}_pct": v for k, v in sma.items()}, "tags": _join(dict.fromkeys(tags))}
+
+
+def bulk_items(base_rows, k1_rows, picks):
+    """adv_items rows for the picked bulk filings (last filing per firm and year)."""
+    k1 = {r.get("FilingID") or r.get("Filing ID"): r for r in k1_rows
+          if (r.get("FilingID") or r.get("Filing ID")) in picks}
+    out = []
+    for r in base_rows:
+        p = picks.get(r.get("FilingID"))
+        if p:
+            out.append({"crd": p[0], "year": p[1], "filed": p[2], **items_row(bulk_getter(r, k1.get(r["FilingID"])))})
+    return out
+
+
+def _monthly_key(path):
+    m = re.match(r"ia(\d{2})(\d{2})(\d{2}|\d{4})\.zip$", path.name)
+    if not m:
+        return None
+    yy = int(m[3])
+    return (yy + 2000 if yy < 100 else yy), int(m[1]), int(m[2])
+
+
+def latest_monthly(folder):
+    """Newest SEC monthly registered-adviser zip (iaMMDDYY.zip / iaMMDDYYYY.zip; exempt files skipped)."""
+    files = [(k, p) for p in Path(folder).glob("ia*.zip") if (k := _monthly_key(p))]
+    return max(files)[1] if files else None
+
+
+def monthly_items(zpath):
+    """adv_items rows (year='current') for every SEC-registered firm in one monthly file."""
+    with zipfile.ZipFile(zpath) as z:
+        name = next(n for n in z.namelist() if n.lower().endswith(".csv"))
+        with z.open(name) as fh:
+            rows = list(csv.DictReader(io.TextIOWrapper(fh, encoding="latin-1", newline="")))
+    out = []
+    for r in rows:
+        crd = (r.get("Organization CRD#") or "").strip()
+        if crd:
+            out.append({"crd": crd, "year": "current", "filed": _mdy(r.get("Latest ADV Filing Date")),
+                        **items_row(monthly_getter(r))})
+    return out
+
+
 def bulk_tables(picks):
     """Bulk schedule rows for the picked filings -> dict of lists in the same shape as the current-filing outputs."""
     def pick(suffix):
@@ -404,7 +578,7 @@ def current_tables(cur_dir, filed=""):
     return t, n
 
 
-def build(cur_dir, out, with_bulk=True):
+def build(cur_dir, out, with_bulk=True, monthly_dir=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     cur, n_cur = current_tables(cur_dir, filed=Path(cur_dir).name)
@@ -414,6 +588,14 @@ def build(cur_dir, out, with_bulk=True):
         print(f"bulk filings picked {len(picks):,}", flush=True)
         for k, rows in bulk_tables(picks).items():
             tables[k] += rows
+        items = bulk_items(_bulk_table("IA_ADV_Base_A_20111105_20241231.csv"),
+                           _bulk_table("IA_Schedule_D_5K1_20111105_20241231.csv"), picks)
+    else:
+        items = []
+    monthly = latest_monthly(monthly_dir or MONTHLY_DIR)
+    if monthly:
+        items += monthly_items(monthly)
+    print(f"items rows {len(items):,} (current from {monthly.name if monthly else 'none'})", flush=True)
     for k, rows in cur.items():
         tables[k] += rows
     for f in tables["funds"]:
@@ -437,9 +619,12 @@ def build(cur_dir, out, with_bulk=True):
     _write(out / "offices.csv.gz", tables["offices"], ["crd", "year", "filed", "city", "state", "country", "zip",
                                                        "employees"])
     _write(out / "successions.csv", tables["successions"], ["crd", "year", "filed", "acquired_firm", "acquired_crd"])
+    _write(out / "items.csv.gz", items, ITEM_FIELDS)
     rc = collections.Counter(r["role"] for r in role_rows)
     summary = {"built": date.today().isoformat(), "current_dir": str(cur_dir), "current_filings": n_cur,
-               **{k: len(v) for k, v in tables.items()}, "owner_changes": len(changes), "roles": len(role_rows),
+               **{k: len(v) for k, v in tables.items()}, "items": len(items),
+               "items_current": sum(r["year"] == "current" for r in items),
+               "items_monthly_file": monthly.name if monthly else "", "owner_changes": len(changes), "roles": len(role_rows),
                "roles_by_type": dict(rc), "book_owners": sum(r["book_owner"] for r in role_rows),
                "current_firms_with_owner_rows": len({r["crd"] for r in cur["owners"]})}
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
@@ -454,8 +639,9 @@ def main(argv=None):
     b.add_argument("--current", required=True)
     b.add_argument("--out", required=True)
     b.add_argument("--no-bulk", action="store_true")
+    b.add_argument("--monthly", help="folder of SEC monthly adviser files (default data/raw/sec_ria_history)")
     a = ap.parse_args(argv)
-    build(a.current, a.out, not a.no_bulk)
+    build(a.current, a.out, not a.no_bulk, a.monthly)
 
 
 if __name__ == "__main__":

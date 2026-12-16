@@ -158,3 +158,93 @@ def test_roles():
     assert (r["3"]["role"], r["3"]["book_owner"]) == ("advisor", 0)
     assert (r["4"]["role"], r["4"]["book_owner"], r["4"]["firm_crd"]) == ("advisor", 1, "100")  # ERA firm skipped
     assert len(r) == 4 and sum(1 for x in ad.roles(people, firms, owners, today="2026-12-10")) == 4
+
+
+# --- Items 5/6/7 (firm tags) --------------------------------------------------------------------------------------
+
+BULK_BASE = {"FilingID": "7", "5G1": "Y", "5G2": "Y", "5G3": "N", "5G6": "Y", "5G12": "Y",
+             "5G12-Other": "401K PLAN REVIEW", "5E1": "Y", "5E2": "N", "5E4": "Y", "5E6": "Y",
+             "5D1a": "992", "5D3a": "1228073786", "5D1b": "", "5D2b": "Y", "5D1g": "0", "5D2g": "N", "5D3g": "0",
+             "6A1": "N", "6A2": "N", "6A6": "Y", "7A1": "Y", "7A12": "N", "7A16": "Y", "5I1": "Y"}
+BULK_5K1 = {"FilingID": "7", "5K(1)(b)(i)": "60", "5K(1)(b)(vi)": "15", "5K(1)(b)(ix)": "20",
+            "5K(1)(b)(xi)": "5"}
+MONTHLY = {"Organization CRD#": "147662", "Latest ADV Filing Date": "03/18/2026", "5G(1)": "Y", "5G(2)": "Y",
+           "5G(3)": "N", "5G(6)": "Y", "5G(12)": "Y", "5G(12)-Other": "401K PLAN REVIEW", "5E(1)": "Y",
+           "5E(2)": "N", "5E(4)": "Y", "5E(6)": "Y", "5D(a)(1)": "992", "5D(a)(3)": "  1,228,073,786.00",
+           "5D(b)(2)": "Fewer than 5 clients", "5D(g)(1)": "0", "6A(1)": "N", "6A(6)": "Y", "7A(1)": "Y",
+           "7A(16)": "Y", "5I(1)": "Y", "5.K.(1)(b)(i) end year percentage": "60",
+           "5.K.(1)(b)(vi) end year percentage": "15", "5.K.(1)(b)(ix) end year percentage": "20",
+           "5.K.(1)(b)(xi) end year percentage": "5"}
+EXPECT = {"services": "financial planning; portfolio management (individuals); pension consulting; other",
+          "services_other": "401K PLAN REVIEW",
+          "client_types": "individuals; high net worth individuals",
+          "compensation": "percent of AUM; fixed fees; performance fees",
+          "other_business": "insurance broker or agent",
+          "affiliations": "broker-dealer; sponsor of pooled investment vehicles",
+          "broker_dealer": 0, "bd_affiliate": 1, "bd_reps": None, "insurance": 1, "wrap": 1,
+          "sma_equity_pct": 60.0, "sma_fixed_income_pct": 15.0, "sma_funds_pct": 20.0, "sma_cash_pct": 5.0,
+          "sma_private_funds_pct": None, "sma_derivatives_pct": None, "sma_other_pct": None}
+
+
+def test_items_from_bulk_row():
+    r = ad.items_row(ad.bulk_getter(BULK_BASE, BULK_5K1))
+    assert {k: r[k] for k in EXPECT} == EXPECT
+    tags = r["tags"].split("; ")
+    for t in ("financial planning", "portfolio management", "pension consulting", "aum fee", "flat fee",
+              "performance fee", "high net worth", "affiliated broker-dealer", "insurance", "private funds", "wrap programs",
+              "equities", "fixed income", "mutual funds/etfs"):
+        assert t in tags, t
+    assert "cash" not in tags  # under 10%
+    assert "hybrid" not in tags  # an affiliated broker-dealer (7A1) alone is not hybrid
+
+
+def test_hybrid_means_the_firm_or_its_employees_sell_as_bd_reps():
+    for base in ({**BULK_BASE, "5B2": "3"}, {**BULK_BASE, "6A1": "Y"}, {**BULK_BASE, "6A2": "Y"}):
+        assert "hybrid" in ad.items_row(ad.bulk_getter(base, None))["tags"].split("; "), base
+    assert ad.items_row(ad.bulk_getter({**BULK_BASE, "5B2": "3"}, None))["bd_reps"] == 3
+    assert "hybrid" not in ad.items_row(ad.bulk_getter({**BULK_BASE, "5B2": "0"}, None))["tags"]
+    # BD reps at a firm that advises no individuals are fund wholesalers, not hybrid advisors
+    fund = {**BULK_BASE, "5B2": "30", "5G1": "N", "5G2": "N"}
+    assert "hybrid" not in ad.items_row(ad.bulk_getter(fund, None))["tags"]
+    assert "hybrid" in ad.items_row(ad.bulk_getter({**fund, "6A1": "Y"}, None))["tags"]  # the firm is a BD
+    m = ad.items_row(ad.monthly_getter({**MONTHLY, "5B(2)": "12"}))
+    assert m["bd_reps"] == 12 and "hybrid" in m["tags"] and "affiliated broker-dealer" in m["tags"]
+
+
+def test_items_from_monthly_row_match_bulk():
+    r = ad.items_row(ad.monthly_getter(MONTHLY))
+    assert {k: r[k] for k in EXPECT} == EXPECT
+
+
+def test_items_empty_row_has_no_tags():
+    r = ad.items_row(ad.bulk_getter({"FilingID": "1"}, None))
+    assert r["tags"] == "" and r["services"] == "" and r["broker_dealer"] == 0 and r["sma_equity_pct"] is None
+
+
+def test_bulk_items_use_picked_filings():
+    picks = {"7": ("100", "2024", "2024-03-01")}
+    rows = ad.bulk_items([BULK_BASE, {**BULK_BASE, "FilingID": "8"}], [BULK_5K1], picks)
+    assert [(r["crd"], r["year"], r["filed"]) for r in rows] == [("100", "2024", "2024-03-01")]
+    assert rows[0]["sma_equity_pct"] == 60.0
+
+
+def test_monthly_items_from_zip(tmp_path):
+    import csv as _csv
+    import io as _io
+    import zipfile as _zf
+    head = list(MONTHLY) + ["Primary Business Name"]
+    buf = _io.StringIO()
+    w = _csv.DictWriter(buf, head)
+    w.writeheader()
+    w.writerow({**MONTHLY, "Primary Business Name": "CAFÉ CAPITAL"})
+    w.writerow({"Organization CRD#": "", "Primary Business Name": "NO CRD"})
+    d = tmp_path / "sec_ria_history"
+    d.mkdir()
+    for name in ("ia070126.zip", "ia100226.zip", "ia100226-exempt.zip"):
+        with _zf.ZipFile(d / name, "w") as z:
+            z.writestr(name.replace(".zip", ".csv"), buf.getvalue().encode("latin-1"))
+    assert ad.latest_monthly(d).name == "ia100226.zip"
+    rows = ad.monthly_items(d / "ia100226.zip")
+    assert len(rows) == 1
+    assert (rows[0]["crd"], rows[0]["year"], rows[0]["filed"]) == ("147662", "current", "2026-03-18")
+    assert rows[0]["services"] == EXPECT["services"]
