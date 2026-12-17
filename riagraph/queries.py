@@ -232,6 +232,23 @@ def firm_profile(con, crd):
     if _has(con, "adv_successions"):
         out["acquisitions"] = _rows(con, "select year, acquired_firm, acquired_crd from adv_successions where crd = ? "
                                          "order by year desc", [crd])
+    if _has(con, "firm_lei"):
+        lei = _one(con, "select lei, method, gleif_status from firm_lei where crd = ?", [crd])
+        if lei:
+            out["lei"] = lei
+    if _has(con, "broker_dealers"):
+        bd = _one(con, "select sec_number, cik, name, crd_match from broker_dealers where crd = ?", [crd])
+        if bd:
+            out["broker_dealer"] = bd
+    if _has(con, "bd_affiliations"):
+        out["affiliated_broker_dealers"] = _rows(con, "select bd_sec_number, bd_crd, bd_name, bd_active from "
+                                                      "bd_affiliations where ria_crd = ? order by bd_name", [crd])
+    if _has(con, "deals"):
+        out["deals"] = _rows(con, """
+            select case when target_crd = ? then 'target' else 'acquirer' end as role, date, kind, target_crd,
+                   target_name, target_aum_m, acquirer_name, acquirer_crd, confidence, evidence
+            from deals where (target_crd = ? or acquirer_crd = ?) and confidence <> 'low'
+            order by date desc limit 25""", [crd, crd, crd])
     if _has(con, "aum_nowcast"):
         out["aum_nowcast"] = _one(con, "select * exclude (crd, name, state) from aum_nowcast where crd = ?", [crd])
     if _has(con, "aum_ratios"):

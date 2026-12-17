@@ -178,6 +178,27 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
          [["34-1, IA-9", "2024-05-01", "100", "", "name_state", "respondent"],
           ["LR-7", "2023-02-01", "", "2", "crd_in_text", "respondent"],
           ["LR-8", "2023-03-01", "100", "", "crd_in_text", "mentioned"]])
+    fid = root / "firm_ids" / d
+    _csv(fid / "broker_dealers.csv",
+         ["sec_number", "cik", "name", "street", "street2", "city", "state", "zip", "crd", "crd_match", "ria_crd",
+          "affiliated_rias"],
+         [["8-70001", "9000", "ACME SECURITIES, INC.", "1 MAIN ST", "", "DENVER", "CO", "80202", "77", "adv_related",
+           "", "1"],
+          ["8-70002", "0123", "BETA ADVISORS", "2 ELM", "", "AUSTIN", "TX", "73301", "200", "name_state", "200", "0"]])
+    _csv(fid / "bd_affiliations.csv", ["ria_crd", "bd_sec_number", "bd_crd", "bd_name", "bd_active"],
+         [["100", "8-70001", "77", "ACME SECURITIES, INC.", "true"]])
+    _csv(fid / "firm_lei.csv",
+         ["crd", "lei", "method", "gleif_name", "gleif_status", "entity_status", "gleif_city", "gleif_state"],
+         [["100", "5493002789CX3L0CJP65", "adv_1p", "ACME WEALTH, LLC", "ISSUED", "ACTIVE", "DENVER", "CO"]])
+    _csv(root / "deals" / d / "deals.csv",
+         ["date", "year", "kind", "target_crd", "target_name", "target_aum_m", "aum_as_of", "acquirer_name",
+          "acquirer_crd", "acquirer_deals", "pe_backed", "confidence", "adv_year", "evidence"],
+         [["2025-06", "2025", "new_control_owner", "200", "BETA ADVISORS", "80", "2024-12", "ACME WEALTH", "100",
+           "3", "false", "high", "current", "Form ADV current vs 2024: new owners ACME WEALTH (Schedule A, 75%+)"],
+          ["2023-11-10", "2023", "absorbed", "300", "GAMMA LLC", "50.5", "2022-12", "ACME WEALTH", "100", "3",
+           "false", "high", "", "Registration ended 2023-11-10; 2 of its last 2 advisors joined ACME WEALTH"],
+          ["2012-01", "2012", "new_control_owner", "100", "ACME WEALTH", "", "", "DOE HOLDINGS LLC", "", "1",
+           "false", "low", "2012", "late"]])
     ac = root / "raw" / "adv_current" / d / "100.txt.gz"
     ac.parent.mkdir(parents=True)
     ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"

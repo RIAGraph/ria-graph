@@ -40,6 +40,8 @@ One monthly release, 53 tables. Ask the connector "what data do you have?" or ca
 - Bank trust departments: fiduciary assets per bank per quarter since 2001.
 - Private foundations and endowments ($25M+): assets, grants, officers, the investment managers they pay (matched to RIAs), their Form D filings.
 - Licensed insurance agents in Florida and Texas (1.1M) and their carrier appointments.
+- Broker-dealers (the SEC's active list) with CRD, dual-registered RIAs and RIA affiliates; LEI per RIA.
+- RIA deals since 2011 (who bought whom): new control owners, parent sales, successions, tuck-ins.
 
 ## Use it from an agent (no setup)
 
@@ -147,6 +149,8 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `banks.py` | Banks and trust companies with trust powers (incl. state trust companies with no Call Report), parent holding company, website, matching RIA; fiduciary assets and accounts per quarter since 2001 | FFIEC Call Reports (Schedule RC-T), FFIEC NIC, FDIC BankFind |
 | `nonprofits.py` | Private foundations and endowed charities ($25M+): assets, endowment, grants, officers and trustees with pay, the investment managers they pay (matched to RIAs), their own 13F filings and Form D offerings | IRS Form 990 / 990-PF e-file XML (TEOS), IRS Business Master File |
 | `producers.py` | Licensed insurance agents in Florida (agents from every state, via non-resident licenses) and Texas: lines (life, annuity, variable annuity, health, P&C), carrier appointments, matching IAPD rep; Florida work emails, business phones and addresses (gated like brochure emails) | Florida DFS licensee bulk downloads, Texas DOI on data.texas.gov |
+| `firm_ids.py` | Every active broker-dealer with its CRD (and whether it is also an RIA), broker-dealers each RIA names as affiliates, LEI per RIA (Form ADV 1.P, or a unique GLEIF name + city match) | SEC active broker-dealer list, current Form ADV, GLEIF golden copy (CC0) |
+| `deals.py` | RIA deals: new 25%+ entity owners, parent sales, Section 4 successions, firms whose advisors moved to one acquirer as the registration ended; with target AUM and evidence | Derived from Form ADV owners, IAPD job history, AUM reports |
 | `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them; small plans (5500-SF) with broker fees, TPA and custodian; insurance brokers and commissions (Schedule A) | DOL Form 5500, 5500-SF, Schedules A, C, H |
 | `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py`, `brochure_themes.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession; investment themes and client niches (with the triggering sentence) | SEC brochure archive, IAPD |
 | `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
