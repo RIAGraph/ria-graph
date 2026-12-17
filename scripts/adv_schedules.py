@@ -643,7 +643,7 @@ def build(cur_dir, out, with_bulk=True, monthly_dir=None, marked_dir=None):
     summary = {"built": date.today().isoformat(), "current_dir": str(cur_dir), "current_filings": n_cur,
                **{k: len(v) for k, v in tables.items()}, "items": len(items),
                "items_current": sum(r["year"] == "current" for r in items),
-               "items_monthly_file": monthly.name if monthly else "", "items_marked_dir": str(marked or ""),
+               "items_monthly_file": monthly.name if monthly else "", "items_marked_dir": str(marked.resolve() if marked else ""),
                "items_marked_filings": n_marked, "owner_changes": len(changes), "roles": len(role_rows),
                "roles_by_type": dict(rc), "book_owners": sum(r["book_owner"] for r in role_rows),
                "current_firms_with_owner_rows": len({r["crd"] for r in cur["owners"]})}
