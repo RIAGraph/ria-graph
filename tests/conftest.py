@@ -146,6 +146,19 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
     _csv(rd / "designations.csv.gz", ["crd", "designation"],
          [["1", "Certified Financial Planner"], ["3", "Chartered Financial Analyst"]])
     _csv(rd / "outside_business.csv.gz", ["crd", "description"], [["1", "Licensed insurance agent"]])
+    _csv(root / "firm_disclosures" / d / "firm_disclosures.csv.gz",
+         ["crd", "as_of", "filed", "criminal", "regulatory_sec_cftc", "regulatory_other", "regulatory_sro",
+          "authorization_revoked", "pending_proceeding", "civil", "pending_civil", "items", "types", "drp_filed",
+          "drps_firm", "drps_affiliates", "drps_criminal", "drps_regulatory", "drps_civil"],
+         [["100", d, "2025-03-01", "false", "true", "false", "true", "false", "false", "false", "false",
+           "11C(4); 11E(2)", "SEC/CFTC regulatory; SRO regulatory", "2024-03-15", "1", "2", "0", "3", "0"]])
+    sa = root / "sec_actions" / d
+    _csv(sa / "sec_actions.csv.gz", ["release_no", "date", "kind", "title", "file_no", "advisers_act", "url", "has_text"],
+         [["34-1, IA-9", "2024-05-01", "administrative", "Acme Wealth LLC", "3-1", "true", "https://x/ia-9.pdf", "true"],
+          ["LR-7", "2023-02-01", "litigation", "John Roe", "", "false", "https://x/lr-7", "true"],
+          ["LR-8", "2023-03-01", "litigation", "Someone Else", "", "false", "https://x/lr-8", "true"]])
+    _csv(sa / "sec_action_matches.csv.gz", ["release_no", "date", "firm_crd", "crd", "method"],
+         [["34-1, IA-9", "2024-05-01", "100", "", "name_state"], ["LR-7", "2023-02-01", "", "2", "crd_in_text"]])
     ac = root / "raw" / "adv_current" / d / "100.txt.gz"
     ac.parent.mkdir(parents=True)
     ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"

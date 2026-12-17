@@ -332,3 +332,18 @@ def test_firm_profile_without_new_13f_columns(con):
     # old releases: f13_positions without ticker/status, no aum_reports -> the new keys are simply absent
     p = queries.firm_profile(con, "100")
     assert "top_positions_13f" not in p and "client_history" not in p
+
+
+def test_firm_disclosures_and_sec_actions(con):
+    f = queries.firm_profile(con, "100")
+    d = f["disclosures"]
+    assert d["types"] == ["SEC/CFTC regulatory", "SRO regulatory"] and d["items"] == ["11C(4)", "11E(2)"]
+    assert d["drps_firm"] == 1 and d["drps_affiliates"] == 2 and d["drp_filed"] == "2024-03-15"
+    assert d["details"] == "https://adviserinfo.sec.gov/firm/summary/100"
+    assert [a["release_no"] for a in f["sec_actions"]] == ["34-1, IA-9"]
+    assert f["sec_actions"][0]["url"] == "https://x/ia-9.pdf" and f["sec_actions"][0]["method"] == "name_state"
+    b = queries.firm_profile(con, "200")
+    assert b["disclosures"] == {} and b["sec_actions"] == []
+    p = queries.person_profile(con, "2")
+    assert [(a["release_no"], a["method"]) for a in p["sec_actions"]] == [("LR-7", "crd_in_text")]
+    assert queries.person_profile(con, "1")["sec_actions"] == []

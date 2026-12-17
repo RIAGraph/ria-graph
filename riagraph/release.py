@@ -65,6 +65,33 @@ TABLES = [
     Table("rep_outside_business", "Outside business activities reps report on IAPD (insurance agency, real estate, "
           "tax prep...), free text, one row per activity; emails and phone numbers removed.",
           "rep_details/outside_business.csv.gz", ["crd", "description"]),
+    Table("firm_disclosures", "Firms whose live Form ADV answers yes to an Item 11 disclosure question, one row per "
+          "firm. Item 11 covers the firm AND its advisory affiliates (officers, employees, related companies), and a "
+          "yes means a Disclosure Reporting Page is on file, not a finding of wrongdoing. true/false per kind: criminal "
+          "(11A-B), regulatory_sec_cftc (11C), regulatory_other (11D: other federal, state or foreign regulator), "
+          "regulatory_sro (11E: FINRA etc.), authorization_revoked (11F), pending_proceeding (11G), civil (11H(1)), "
+          "pending_civil (11H(2)); items = the questions answered yes; as_of = IAPD feed date, filed = ADV filing date. "
+          "drps_* = DRP counts on the firm's last filing in the SEC bulk data (drp_filed, through 2024-12-31; SEC and "
+          "exempt reporting advisers only, blank for others): drps_firm = DRPs naming the firm itself, drps_affiliates "
+          "= affiliates only; by kind drps_criminal/_regulatory/_civil. Details at "
+          "https://adviserinfo.sec.gov/firm/summary/<crd>.", "firm_disclosures/firm_disclosures.csv.gz",
+          ["crd", "as_of", "filed", "criminal", "regulatory_sec_cftc", "regulatory_other", "regulatory_sro",
+           "authorization_revoked", "pending_proceeding", "civil", "pending_civil", "items", "types", "drp_filed",
+           "drps_firm", "drps_affiliates", "drps_criminal", "drps_regulatory", "drps_civil"]),
+    Table("sec_actions", "SEC enforcement releases since 2015, one row per release: kind (litigation = litigation "
+          "release about a federal court case; administrative = administrative proceeding order), release_no (e.g. "
+          "LR-26000, or '34-99999, IA-6500'), date, title (the respondents as the SEC lists them), file_no, "
+          "advisers_act (an IA- release: a proceeding under the Investment Advisers Act), url (the release or order), "
+          "has_text (its text was read for matching: every litigation release; administrative orders only when "
+          "advisers_act or a respondent has a registered firm's exact name). Charges and settlements, often without "
+          "admitting or denying; read the release.", "sec_actions/sec_actions.csv.gz",
+          ["release_no", "date", "kind", "title", "file_no", "advisers_act", "url", "has_text"]),
+    Table("sec_action_matches", "SEC releases in `sec_actions` matched to a firm (firm_crd) or a rep (crd). Matching "
+          "is conservative, so most releases have no match: method crd_in_text = the release gives the CRD number "
+          "next to the registered name; name_state = a respondent has exactly the name of one registered firm (current "
+          "or in Form ADV filings since 2011) and the release names its home state. A match says the release names "
+          "this firm or rep, not what the outcome was.", "sec_actions/sec_action_matches.csv.gz",
+          ["release_no", "date", "firm_crd", "crd", "method"]),
     Table("events", "Dated changes found in the daily IAPD feeds: new_registration, advisor_move (subject moved from "
           "from_crd to firm_crd), advisor_join, advisor_departure, withdrawal, switch_to_sec, switch_to_state, "
           "era_to_ria, name_change, aum_change (25%+), left_industry. The free release is refreshed monthly.",

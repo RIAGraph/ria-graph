@@ -174,6 +174,12 @@ def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=Non
     return {"as_of": as_of(con), "total": total, "firms": firms}
 
 
+def _sec_actions(con, col, crd):
+    """SEC enforcement releases matched to a firm (col='firm_crd') or rep (col='crd'), newest first."""
+    return _rows(con, f"""select a.date, a.kind, a.release_no, a.title, a.url, m.method from sec_action_matches m
+        join sec_actions a using (release_no) where m.{col} = ? order by a.date desc limit 25""", [crd])
+
+
 def firm_profile(con, crd):
     crd = str(crd)
     firm = _one(con, "select * from firms where crd = ?", [crd])
@@ -251,6 +257,15 @@ def firm_profile(con, crd):
         out["teams_joined"] = _rows(con, "select * from teams where to_crd = ? order by last_move desc limit 10", [crd])
         out["teams_lost"] = _rows(con, "select * from teams where from_crd = ? order by last_move desc limit 10",
                                   [crd])
+    if _has(con, "firm_disclosures"):
+        d = _one(con, "select * exclude (crd, types, items) , types, items from firm_disclosures where crd = ?", [crd])
+        if d:
+            d["types"] = d["types"].split("; ") if d["types"] else []
+            d["items"] = d["items"].split("; ") if d["items"] else []
+            d["details"] = f"https://adviserinfo.sec.gov/firm/summary/{crd}"
+        out["disclosures"] = d or {}
+    if _has(con, "sec_action_matches") and _has(con, "sec_actions"):
+        out["sec_actions"] = _sec_actions(con, "firm_crd", crd)
     if _has(con, "events"):
         out["recent_events"] = _rows(con, "select * from events where firm_crd = ? or from_crd = ? or subject_crd = ? "
                                           "order by date desc limit 25", [crd, crd, crd])
@@ -302,6 +317,8 @@ def person_profile(con, crd):
         d = _one(con, "select types from rep_disclosures where crd = ?", [crd])
         out["disclosures"] = d["types"].split("; ") if d and d["types"] else []
         out["disclosure_details"] = f"https://adviserinfo.sec.gov/individual/summary/{crd}"
+    if _has(con, "sec_action_matches") and _has(con, "sec_actions"):
+        out["sec_actions"] = _sec_actions(con, "crd", crd)
     if _has(con, "rep_outside_business"):
         out["outside_business"] = [r["description"] for r in _rows(
             con, "select description from rep_outside_business where crd = ?", [crd])]
