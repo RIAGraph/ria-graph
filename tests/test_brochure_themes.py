@@ -157,3 +157,34 @@ def test_referrals_structures_and_disciplinary_text_do_not_tag():
 def test_sentence_ends_after_closing_quote():
     text = 'Digital assets include "coins." We offer direct indexing to clients.'
     assert bt.extract(text)[1]["direct indexing"] == "We offer direct indexing to clients."
+
+
+def test_service_bullet_lists_tag_planning_services():
+    text = ("Item 4. Our financial planning services may include the following: \u2022 Tax Planning \u2022 Estate "
+            "Planning: advance planning for incapacity \u2022 Risk Management and Insurance Planning: evaluating risk "
+            "\u2022 Tax return preparation")
+    assert themes(text) == ["estate planning", "insurance planning", "tax planning", "tax preparation"]
+    t = "This planning engagement will include one or more of the following areas: Tax Planning, and Estate Planning."
+    assert themes(t) == ["estate planning", "tax planning"]
+
+
+def test_service_lists_after_a_negation_do_not_tag():
+    text = "The following services are not provided by the firm: \u2022 Tax preparation \u2022 Estate planning"
+    assert themes(text) == []
+    assert themes("Trusts were established for family estate planning purposes.") == []
+
+
+def test_service_false_positive_shapes():
+    for t in ["Reviews may be triggered by contributions and withdrawals, year-end tax planning, market events.",
+              "CFP Board's financial planning subject areas include insurance planning and estate planning.",
+              "We may recommend that you engage the services of certain third-party service providers, including "
+              "attorneys for tax planning or estate planning."]:
+        assert themes(t) == [], t
+
+
+def test_designation_text_future_plans_and_referral_contacts_do_not_tag():
+    for t in ["CFS candidates must complete a program on mutual funds, REITs and taxation that we sponsor.",
+              "We may provide you with contact information for attorneys who specialize in estate planning.",
+              "Investors include our employees and their related estate planning vehicles.",
+              "We may in the future establish separately managed accounts for large investors."]:
+        assert themes(t) == [], t

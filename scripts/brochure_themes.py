@@ -60,7 +60,7 @@ THEMES = {
     "insurance planning": _rx(r"insurance (?:planning|needs|analysis|review)\b", r"risk management planning\b",
                               r"long[- ]term care planning\b", r"life insurance (?:planning|needs)\b"),
     "estate planning": _rx(r"estate planning\b", r"wealth transfer planning\b"),
-    "tax planning": _rx(r"tax planning\b", r"tax strateg(?:y|ies)\b"),
+    "tax planning": _rx(r"tax planning\b"),
     "tax preparation": _rx(r"tax (?:return )?preparation\b", r"prepar\w* (?:\w+ ){0,2}tax returns?\b"),
     "401(k) consulting": _rx(r"plan sponsors?\b", r"3\((?:21|38)\)", r"retirement plan (?:consulting|consultant|"
                              r"advisory)\b", r"(?:401\(k\)|403\(b\)|qualified retirement) plan consulting\b"),
@@ -102,14 +102,24 @@ PERSONAL = re.compile(r"access persons?|supervised persons?|code of ethics|perso
                       r"investments?|holdings)|their own accounts?|employees? (?:may|can) (?:buy|sell|trade|invest)|"
                       r"permitted to invest",
                       re.I)
+# Part 2B education text ("CFS candidates must complete a program on ... REITs") and plans the firm may make later
+NOT_A_SERVICE = re.compile(r"\b(?:candidates?|curriculum|coursework|designation|in the future)\b", re.I)
 # Item 9 disciplinary text names products without the firm offering them
 DISCIPLINARY = re.compile(r"\b(?:violat\w*|consent order|censur\w*|sanction\w*|settle(?:d|ment)|EBSA|FINRA "
                           r"(?:found|alleged)|cease[- ]and[- ]desist)\b", re.I)
 # a service the firm sends clients elsewhere for, not one it provides
 REFERRAL = re.compile(r"\brefer(?:s|red|ral|rals|ring)?\b|relationships with|professionals who provide|"
                       r"consult (?:with )?(?:a|an|your|their) (?:qualified |own )?(?:tax|legal|accounting|"
-                      r"professional|attorney|accountant|CPA)|qualified tax professional", re.I)
+                      r"professional|attorney|accountant|CPA)|qualified tax professional|engage (?:the services of )?"
+                      r"(?:a |an |certain )?(?:third[- ]party|outside|other) |third[- ]party service providers|"
+                      r"CFP Board|subject areas|designation|curriculum|contact information for|who speciali[sz]e "
+                      r"in", re.I)
 SERVICES = {"tax planning", "tax preparation", "estate planning", "insurance planning"}
+# planning services are often bullet lists under a lead-in ("our planning services include: \u2022 Tax Planning ..."):
+# for them a lead-in in the SERVICE_WINDOW chars before the mention stands in for "we offer"
+SERVICE_CUE = re.compile(r"\b(?:services?|planning|engagements?|plans?|advice)\b[^.]{0,120}?\b(?:include[sd]?|including|"
+                         r"following|areas|topics|such as|cover\w*|address\w*|consist\w*)\b", re.I)
+SERVICE_WINDOW = 350
 EXTRA_NOT = {
     "private equity": re.compile(r"\b(?:own(?:ed|s|ership|er)?|acqui\w+|stake|equity interest|parent|holding "
                                  r"company|transaction|capital partners|backed|sponsor\w* of (?:the|our) firm|"
@@ -121,6 +131,9 @@ EXTRA_NOT = {
     "alternatives": re.compile(r"alternative investment (?:fund managers?|vehicles?)|\bAIFMs?\b", re.I),
     "business owners": re.compile(r"\b(?:network|sourc\w*)\b", re.I),
     "annuities": re.compile(r"\b(?:rollover|surrender charges?|1035)\b", re.I),
+    "tax planning": re.compile(r"year[- ]end tax planning", re.I),
+    "estate planning": re.compile(r"estate planning (?:purposes|attorneys?|lawyers?|documents|vehicles?|trusts?|"
+                                  r"entit)", re.I),
     "physicians": re.compile(r"\b(?:death|disability|incapacit\w*|illness)\b", re.I),
 }
 BOUNDARY = re.compile(r"[.!?][\"\u201d\u2019')]*(?=\s)|[\u2022\u25cf\u25aa\u25a0\u279c\uf0b7](?=\s)|"
@@ -168,18 +181,26 @@ def _aliases(firm_name):
                       re.I)
 
 
-def _qualifies(theme, sent, firm_rx):
-    if not (SUBJECT.search(sent) or (firm_rx and firm_rx.search(sent))):
-        return False
-    if theme in NICHE:
-        if not FOCUS.search(sent):
-            return False
-    elif not VERB.search(sent):
+def _service_list(before):
+    """The text just before a service mention introduces a list of services, with no negation in it."""
+    m = None
+    for m in SERVICE_CUE.finditer(before):
+        pass
+    return m is not None and not NEG.search(NOT_NEG.sub(" ", before[m.start():]))
+
+
+def _qualifies(theme, sent, firm_rx, before=""):
+    affirmative = (SUBJECT.search(sent) or (firm_rx and firm_rx.search(sent))) and (
+        FOCUS.search(sent) if theme in NICHE else VERB.search(sent))
+    if not affirmative and not (theme in SERVICES and _service_list(before)):
         return False
     if NEG.search(NOT_NEG.sub(" ", sent)):
         return False
     stripped = THEMES[theme].sub(" ", RISK_OK.sub(" ", sent))
-    if RISK.search(stripped) or PERSONAL.search(sent) or DISCIPLINARY.search(sent):
+    # planning services name the client's risks ("risk management and insurance planning"); only assets get the
+    # risk-disclosure test
+    if (theme not in SERVICES and RISK.search(stripped)) or PERSONAL.search(sent) or DISCIPLINARY.search(sent) \
+            or NOT_A_SERVICE.search(sent):
         return False
     if theme in SERVICES and REFERRAL.search(sent):
         return False
@@ -198,7 +219,7 @@ def extract(text, firm_name=""):
     for theme, rx in THEMES.items():
         for m in rx.finditer(text):
             sent = _sentence(text, m.start(), m.end())
-            if sent and _qualifies(theme, sent, firm_rx):
+            if sent and _qualifies(theme, sent, firm_rx, text[max(0, m.start() - SERVICE_WINDOW):m.start()]):
                 evidence[theme] = sent
                 break
     return sorted(evidence), evidence
