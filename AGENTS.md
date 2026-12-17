@@ -18,7 +18,9 @@
   customer complaint can be denied or closed with no payment).
 - Firm regulatory history: `firm_profile` returns `disclosures` (Form ADV Item 11 flags from the live filing, DRP counts
   from the SEC bulk data through 2024) and `sec_actions` (SEC releases matched to the firm); `person_profile` returns
-  `sec_actions` matched to the rep. Item 11 covers the firm and all its advisory affiliates: big firms answer yes because
+  `sec_actions` matched to the rep. Profiles list only releases where the firm/rep is a respondent (named in the
+  SEC's title); `sec_actions_mentioned` counts releases that only mention it with its CRD (e.g. a barred rep's former
+  employer). Item 11 covers the firm and all its advisory affiliates: big firms answer yes because
   of an affiliate, so check `drps_firm` (DRPs naming the firm itself) before saying the firm was charged, and give the
   `details` link. A flag or a release is an allegation or a settlement (often without admitting or denying), not a
   finding of wrongdoing; say so. `sec_action_matches` is deliberately conservative (CRD number next to the name in the

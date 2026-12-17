@@ -342,8 +342,9 @@ def test_firm_disclosures_and_sec_actions(con):
     assert d["details"] == "https://adviserinfo.sec.gov/firm/summary/100"
     assert [a["release_no"] for a in f["sec_actions"]] == ["34-1, IA-9"]
     assert f["sec_actions"][0]["url"] == "https://x/ia-9.pdf" and f["sec_actions"][0]["method"] == "name_state"
+    assert f["sec_actions_mentioned"] == 1  # LR-8 names the firm (e.g. a rep's employer) without charging it
     b = queries.firm_profile(con, "200")
-    assert b["disclosures"] == {} and b["sec_actions"] == []
+    assert b["disclosures"] == {} and b["sec_actions"] == [] and b["sec_actions_mentioned"] == 0
     p = queries.person_profile(con, "2")
     assert [(a["release_no"], a["method"]) for a in p["sec_actions"]] == [("LR-7", "crd_in_text")]
     assert queries.person_profile(con, "1")["sec_actions"] == []

@@ -90,8 +90,10 @@ TABLES = [
           "is conservative, so most releases have no match: method crd_in_text = the release gives the CRD number "
           "next to the registered name; name_state = a respondent has exactly the name of one registered firm (current "
           "or in Form ADV filings since 2011) and the release names its home state. A match says the release names "
-          "this firm or rep, not what the outcome was.", "sec_actions/sec_action_matches.csv.gz",
-          ["release_no", "date", "firm_crd", "crd", "method"]),
+          "this firm or rep, not what the outcome was. role: respondent = named in the SEC's title of the release "
+          "(the parties charged); mentioned = only in the text with its CRD (e.g. a barred rep's former employer, "
+          "not charged).", "sec_actions/sec_action_matches.csv.gz",
+          ["release_no", "date", "firm_crd", "crd", "method", "role"]),
     Table("events", "Dated changes found in the daily IAPD feeds: new_registration, advisor_move (subject moved from "
           "from_crd to firm_crd), advisor_join, advisor_departure, withdrawal, switch_to_sec, switch_to_state, "
           "era_to_ria, name_change, aum_change (25%+), left_industry. The free release is refreshed monthly.",

@@ -9,7 +9,10 @@ robots.txt allows these paths.
 Matching is conservative (a wrong match is worse than none). method:
   crd_in_text  the release text gives a CRD number ("CRD No. 1234567") and the firm's or rep's registered name
                (last name for a rep, the name without its legal suffix for a firm) appears just before it
-  name_state   a respondent in the title has exactly the legal or business name of one registered firm (no other
+  role: respondent when the firm or rep is named in the listing title, else mentioned (e.g. a barred rep's
+  former employer, which is named with its CRD but not charged)
+  name_state   whole pieces of the title (split at commas, semicolons and "and") make exactly the legal or business
+               name of one registered firm (no other
                firm, current or since 2011, has that name), the name looks like a business, and the release text
                names the firm's home state
 
@@ -129,25 +132,34 @@ def looks_like_business(n):
     return len(parts) >= 2 and (parts[-1] in LEGAL or bool(BUSINESS_WORD.search(n)))
 
 
-NAME_SUFFIX = re.compile(r"^(LLC|L\.L\.C\.?|Inc\.?|Incorporated|L\.P\.?|LP|LLP|Ltd\.?|Limited|Corp\.?|"
-                         r"Corporation|Co\.?|N\.A\.?|PLLC|P\.C\.?|Jr\.?|Sr\.?|II|III|IV)$", re.I)
+def match_key(name):
+    """norm_name without the word AND: the SEC writes "Pierce, Fenner & Smith" and "Pierce and Fenner & Smith"."""
+    return " ".join(t for t in norm_name(name).split() if t != "AND")
 
 
-def respondent_names(title):
-    """Candidate respondent names in a listing title: the whole title first, then each respondent."""
+def title_keys(title, max_pieces=8):
+    """match_key of every run of consecutive pieces of a listing title (pieces are split at commas, semicolons and
+    "and"), so a firm name matches only whole pieces, however the SEC punctuated it."""
     t = re.sub(r"^(SEC|Securities and Exchange Commission)\s+v\.?\s+", "", title.strip(), flags=re.I)
     t = re.sub(r"\s*\([^)]*\)", "", t)
-    t = re.sub(r",?\s+(et al\.?|Defendants?|Respondents?)$", "", t, flags=re.I).strip(" ,")
-    parts = []
-    for p in re.split(r"\s*;\s*(?:and\s+)?|\s*,\s*(?:and\s+)?|\s+and\s+", t):
-        p = p.strip(" ,")
-        if not p:
+    t = re.sub(r",?\s+(et al\.?|Defendants?|Respondents?)\s*$", "", t, flags=re.I).strip(" ,")
+    parts = re.split(r"(\s*[,;]\s*(?:and\s+)?|\s+and\s+)", t)
+    pieces, glued = [], []  # glued[i]: piece i follows a lone word joined by a bare "and" ("Smith and Jones LLC")
+    for i in range(0, len(parts), 2):
+        k = match_key(parts[i])
+        if not k:
             continue
-        if parts and NAME_SUFFIX.match(p):
-            parts[-1] += ", " + p
-        else:
-            parts.append(p)
-    return list(dict.fromkeys([t, *parts]))
+        glued.append(bool(pieces) and len(pieces[-1].split()) == 1 and pieces[-1] not in LEGAL | {"JR", "SR", "II",
+                     "III", "IV"} and parts[i - 1].strip() == "and")
+        pieces.append(k)
+    keys = set()
+    for a in range(len(pieces)):
+        if glued[a]:
+            continue
+        for b in range(a + 1, min(len(pieces), a + max_pieces) + 1):
+            k = norm_name(" ".join(pieces[a:b]))  # re-normalize so a split-off suffix ("INCORPORATED") is shortened
+            keys.add(k)
+    return keys
 
 
 CRD_RE = re.compile(r"CRD\s*(?:No\.?|Number|#)\s*:?\s*(\d{1,8})", re.I)
@@ -169,8 +181,8 @@ class Index:
     def __post_init__(self):
         for crd, f in self.firms.items():
             for n in f["names"]:
-                k = norm_name(n)
-                if looks_like_business(k):
+                k = match_key(n)
+                if looks_like_business(norm_name(n)):
                     self.by_name.setdefault(k, set()).add(crd)
 
 
@@ -179,34 +191,38 @@ def _near(text, pos, needle, window=250):
 
 
 def match_action(action, text, idx):
-    """[{firm_crd, crd, method}] for one release."""
+    """[{firm_crd, crd, method, role}] for one release. role: respondent (named in the listing title) or mentioned
+    (only in the text, e.g. a rep's former employer)."""
+    title = norm_name(action.get("title", ""))
     out = []
     for crd, pos in crd_mentions(text):
         c = str(crd)
         if c in idx.firms:
             names = {strip_legal(norm_name(n)) for n in idx.firms[c]["names"]}
-            if any(len(n) >= 4 and _near(text, pos, n) for n in names):
-                out.append({"firm_crd": c, "crd": "", "method": "crd_in_text"})
+            near = [n for n in names if len(n) >= 4 and _near(text, pos, n)]
+            if near:
+                role = "respondent" if any(n in title for n in names if len(n) >= 4) else "mentioned"
+                out.append({"firm_crd": c, "crd": "", "method": "crd_in_text", "role": role})
                 continue
         if c in idx.people:
-            last = norm_name(idx.people[c]).split()[-1:] or [""]
-            if len(last[0]) >= 2 and re.search(rf"\b{re.escape(last[0])}\b", norm_name(text[max(0, pos - 250):pos])):
-                out.append({"firm_crd": "", "crd": c, "method": "crd_in_text"})
-    for name in respondent_names(action.get("title", "")):
-        crds = idx.by_name.get(norm_name(name), set())
+            last = (norm_name(idx.people[c]).split() or [""])[-1]
+            if len(last) >= 2 and re.search(rf"\b{re.escape(last)}\b", norm_name(text[max(0, pos - 250):pos])):
+                role = "respondent" if re.search(rf"\b{re.escape(last)}\b", title) else "mentioned"
+                out.append({"firm_crd": "", "crd": c, "method": "crd_in_text", "role": role})
+    for key in title_keys(action.get("title", "")):
+        crds = idx.by_name.get(key, set())
         if len(crds) != 1:
             continue
         c = next(iter(crds))
         st = STATES.get(idx.firms[c].get("state") or "")
         if st and re.search(rf"\b{re.escape(st)}\b", text):
-            out.append({"firm_crd": c, "crd": "", "method": "name_state"})
-    seen, uniq = set(), []
-    for m in out:
+            out.append({"firm_crd": c, "crd": "", "method": "name_state", "role": "respondent"})
+    best = {}
+    for m in out:  # one row per firm/rep; a respondent role wins over a mention
         k = (m["firm_crd"], m["crd"])
-        if k not in seen:
-            seen.add(k)
-            uniq.append(m)
-    return uniq
+        if k not in best or (best[k]["role"] == "mentioned" and m["role"] == "respondent"):
+            best[k] = m
+    return list(best.values())
 
 
 def load_index(feed_dir, bulk_dir=None, people_json=None):
@@ -317,8 +333,8 @@ def fetch(raw, since=2015, today=None, names=None, log=print):
     names = names or set()
     todo = []
     for a in read_listings(raw):
-        if a["kind"] == "litigation" or is_advisers_act(a["release_no"]) or any(
-                norm_name(n) in names for n in respondent_names(a["title"])):
+        if a["kind"] == "litigation" or is_advisers_act(a["release_no"]) or  bool(
+                title_keys(a["title"]) & names):
             out = raw / "text" / a["kind"] / f"{_slug(a['release_no'])}.txt.gz"
             if not out.exists():
                 todo.append((a, out))
@@ -345,7 +361,7 @@ def fetch(raw, since=2015, today=None, names=None, log=print):
 # --- build --------------------------------------------------------------------------------------------------------
 
 ACT_COLS = ["release_no", "date", "kind", "title", "file_no", "advisers_act", "url", "has_text"]
-MATCH_COLS = ["release_no", "date", "firm_crd", "crd", "method"]
+MATCH_COLS = ["release_no", "date", "firm_crd", "crd", "method", "role"]
 
 
 def build(raw, out_root, idx, today=None):
@@ -371,7 +387,7 @@ def build(raw, out_root, idx, today=None):
             if not text:
                 continue
             for m in match_action(a, text, idx):
-                wm.writerow([a["release_no"], a["date"], m["firm_crd"], m["crd"], m["method"]])
+                wm.writerow([a["release_no"], a["date"], m["firm_crd"], m["crd"], m["method"], m["role"]])
                 n_match += 1
                 methods[m["method"]] = methods.get(m["method"], 0) + 1
     summary = {"actions": len(acts), "with_text": sum(1 for a in acts if (

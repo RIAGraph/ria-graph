@@ -176,8 +176,16 @@ def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=Non
 
 def _sec_actions(con, col, crd):
     """SEC enforcement releases matched to a firm (col='firm_crd') or rep (col='crd'), newest first."""
+    role = "and m.role = 'respondent'" if _has_cols(con, "sec_action_matches", ["role"]) else ""
     return _rows(con, f"""select a.date, a.kind, a.release_no, a.title, a.url, m.method from sec_action_matches m
-        join sec_actions a using (release_no) where m.{col} = ? order by a.date desc limit 25""", [crd])
+        join sec_actions a using (release_no) where m.{col} = ? {role} order by a.date desc limit 25""", [crd])
+
+
+def _sec_mentions(con, col, crd):
+    if not _has_cols(con, "sec_action_matches", ["role"]):
+        return 0
+    return con.execute(f"select count(*) from sec_action_matches where {col} = ? and role = 'mentioned'",
+                       [crd]).fetchone()[0]
 
 
 def firm_profile(con, crd):
@@ -266,6 +274,7 @@ def firm_profile(con, crd):
         out["disclosures"] = d or {}
     if _has(con, "sec_action_matches") and _has(con, "sec_actions"):
         out["sec_actions"] = _sec_actions(con, "firm_crd", crd)
+        out["sec_actions_mentioned"] = _sec_mentions(con, "firm_crd", crd)
     if _has(con, "events"):
         out["recent_events"] = _rows(con, "select * from events where firm_crd = ? or from_crd = ? or subject_crd = ? "
                                           "order by date desc limit 25", [crd, crd, crd])
@@ -319,6 +328,7 @@ def person_profile(con, crd):
         out["disclosure_details"] = f"https://adviserinfo.sec.gov/individual/summary/{crd}"
     if _has(con, "sec_action_matches") and _has(con, "sec_actions"):
         out["sec_actions"] = _sec_actions(con, "crd", crd)
+        out["sec_actions_mentioned"] = _sec_mentions(con, "crd", crd)
     if _has(con, "rep_outside_business"):
         out["outside_business"] = [r["description"] for r in _rows(
             con, "select description from rep_outside_business where crd = ?", [crd])]

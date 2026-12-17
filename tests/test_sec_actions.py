@@ -75,21 +75,26 @@ def test_norm_name():
     assert sa.norm_name("Foo Asset Management, L.P.") == "FOO ASSET MANAGEMENT LP"
 
 
-def test_respondent_names():
-    assert sa.respondent_names("AJN Investments, LLC et al.") == ["AJN Investments, LLC"]
-    assert sa.respondent_names("SEC v. Acme Advisors LLC; John Q. Public") == [
-        "Acme Advisors LLC; John Q. Public", "Acme Advisors LLC", "John Q. Public"]
-    # the full title is always tried too (a firm may be called "X and Y")
-    assert sa.respondent_names("Acme Advisors LLC and John Q. Public") == [
-        "Acme Advisors LLC and John Q. Public", "Acme Advisors LLC", "John Q. Public"]
-    # commas separate respondents, but a legal suffix stays with its name
-    assert sa.respondent_names("Tarek D. Bahgat, Lauramarie Colangelo, and WealthCFO, LLC") == [
-        "Tarek D. Bahgat, Lauramarie Colangelo, and WealthCFO, LLC", "Tarek D. Bahgat", "Lauramarie Colangelo",
-        "WealthCFO, LLC"]
-    assert sa.respondent_names("Teshuater LLC, Larry Leonard, II, and FutureGen Company (d/b/a FutureGen Capital), "
-                               "Defendants") == [
-        "Teshuater LLC, Larry Leonard, II, and FutureGen Company", "Teshuater LLC", "Larry Leonard, II",
-        "FutureGen Company"]
+def test_title_keys():
+    k = sa.title_keys("AJN Investments, LLC et al.")
+    assert "AJN INVESTMENTS LLC" in k and "AJN INVESTMENTS" in k
+    # the SEC writes the same firm several ways: commas and "and" inside a name do not matter
+    for t in ("Merrill Lynch, Pierce and Fenner & Smith Incorporated; Harvest Volatility Management LLC",
+              "Merrill Lynch, Pierce, Fenner & Smith Inc., and Harvest Volatility Management LLC"):
+        k = sa.title_keys(t)
+        assert sa.match_key("MERRILL LYNCH, PIERCE, FENNER & SMITH INCORPORATED") in k, t
+        assert "HARVEST VOLATILITY MANAGEMENT LLC" in k
+    k = sa.title_keys("Tarek D. Bahgat, Lauramarie Colangelo, and WealthCFO, LLC")
+    assert "WEALTHCFO LLC" in k and "TAREK D BAHGAT" in k
+    k = sa.title_keys("SEC v. Teshuater LLC, Larry Leonard, II, and FutureGen Company (d/b/a FutureGen Capital), "
+                      "Defendants")
+    assert "FUTUREGEN CO" in k and "TESHUATER LLC" in k and not any("DEFENDANT" in x for x in k)
+    # a name is only ever whole pieces of the title, never part of one
+    assert "SMITH CAPITAL LLC" not in sa.title_keys("John Smith Capital LLC")
+    assert "JONES CAPITAL LLC" not in sa.title_keys("Smith & Jones Capital, LLC")
+    # a lone word before "and" is part of the next name, not a respondent of its own
+    k = sa.title_keys("Smith and Jones Capital, LLC and Jane Roe")
+    assert "SMITH JONES CAPITAL LLC" in k and "JONES CAPITAL LLC" not in k and "JANE ROE" in k
 
 
 def test_crd_mentions():
@@ -111,8 +116,11 @@ def test_match_crd_in_text_needs_the_name_nearby():
     idx = _index()
     text = sa.body_text(LR_DETAIL)
     m = sa.match_action({"title": "Smith & Jones Capital, LLC"}, text, idx)
-    assert {"firm_crd": "501", "crd": "", "method": "name_state"} in m
-    assert {"firm_crd": "", "crd": "1234567", "method": "crd_in_text"} in m
+    assert {"firm_crd": "501", "crd": "", "method": "name_state", "role": "respondent"} in m
+    # Jane Roe's CRD is given, but she is not in the title: named in the release, not a listed respondent
+    assert {"firm_crd": "", "crd": "1234567", "method": "crd_in_text", "role": "mentioned"} in m
+    m = sa.match_action({"title": "Jane Roe"}, text, idx)
+    assert {"firm_crd": "", "crd": "1234567", "method": "crd_in_text", "role": "respondent"} in m
     # a CRD whose registered name is not next to it is ignored
     assert sa.match_action({"title": "X"}, "Bob Jones (CRD No. 7654321)", idx) == []
 
@@ -140,6 +148,6 @@ def test_build(tmp_path):
     assert acts["34-79704, IA-4600"]["advisers_act"] == "true"
     with gzip.open(out / "sec_action_matches.csv.gz", "rt") as fh:
         ms = list(csv.DictReader(fh))
-    assert {(m["release_no"], m["firm_crd"], m["crd"], m["method"]) for m in ms} == {
-        ("LR-23713", "501", "", "name_state"), ("LR-23713", "", "1234567", "crd_in_text")}
+    assert {(m["release_no"], m["firm_crd"], m["crd"], m["method"], m["role"]) for m in ms} == {
+        ("LR-23713", "501", "", "name_state", "respondent"), ("LR-23713", "", "1234567", "crd_in_text", "mentioned")}
     assert json.loads((out / "summary.json").read_text())["actions"] == 3

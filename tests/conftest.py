@@ -157,8 +157,10 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
          [["34-1, IA-9", "2024-05-01", "administrative", "Acme Wealth LLC", "3-1", "true", "https://x/ia-9.pdf", "true"],
           ["LR-7", "2023-02-01", "litigation", "John Roe", "", "false", "https://x/lr-7", "true"],
           ["LR-8", "2023-03-01", "litigation", "Someone Else", "", "false", "https://x/lr-8", "true"]])
-    _csv(sa / "sec_action_matches.csv.gz", ["release_no", "date", "firm_crd", "crd", "method"],
-         [["34-1, IA-9", "2024-05-01", "100", "", "name_state"], ["LR-7", "2023-02-01", "", "2", "crd_in_text"]])
+    _csv(sa / "sec_action_matches.csv.gz", ["release_no", "date", "firm_crd", "crd", "method", "role"],
+         [["34-1, IA-9", "2024-05-01", "100", "", "name_state", "respondent"],
+          ["LR-7", "2023-02-01", "", "2", "crd_in_text", "respondent"],
+          ["LR-8", "2023-03-01", "100", "", "crd_in_text", "mentioned"]])
     ac = root / "raw" / "adv_current" / d / "100.txt.gz"
     ac.parent.mkdir(parents=True)
     ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"
