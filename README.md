@@ -23,7 +23,7 @@ It answers questions like:
 
 ## What's in it
 
-One monthly release, 63 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
+One monthly release, 62 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
 
 - Firms: every SEC, state and exempt reporting adviser (44k): name, kind, AUM, staff, office, website.
 - Reps (445k): job history, exams, CFP/ChFC/CFA designations, disclosures (customer complaint, regulatory, criminal...), outside business activities.
