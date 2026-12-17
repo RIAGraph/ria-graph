@@ -265,3 +265,10 @@ def test_disciplinary_with_split_side_heading():
     text = ("Do your financia l professionals have\nlegal or\n\n   Item 4. No. Visit Investor.gov/CRS for a free and "
             "simple search tool to research us.")
     assert fc.disciplinary(text) == "No"
+
+
+def test_proprietary_affiliate_wording():
+    r = fc.parse("We make available products sponsored, managed, distributed, or provided by companies that are "
+                 "affiliates of Bank Corp. There are a limited number of products in which we or our affiliates have "
+                 "an interest.")
+    assert r["conflict_proprietary"] is True
