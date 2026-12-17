@@ -257,8 +257,19 @@ def firm_profile(con, crd):
     return out
 
 
-def search_people(con, name=None, firm_crd=None, state=None, limit=25):
+DESIGNATIONS = {"cfp": "Certified Financial Planner", "chfc": "Chartered Financial Consultant",
+                "cfa": "Chartered Financial Analyst", "pfs": "Personal Financial Specialist",
+                "cic": "Chartered Investment Counselor"}
+
+
+def search_people(con, name=None, firm_crd=None, state=None, designation=None, limit=25):
     where, p = [], []
+    if designation:
+        if not _has(con, "rep_designations"):
+            return {"as_of": as_of(con), "total": 0, "people": [], "note": "rep_designations is not in this data"}
+        d = designation.strip()
+        where.append("p.crd in (select crd from rep_designations where designation ilike ?)")
+        p.append(DESIGNATIONS.get(d.lower().replace(".", ""), f"%{d}%"))
     if name:
         where.append("p.name ilike ?")
         p.append(f"%{name}%")
@@ -284,6 +295,16 @@ def person_profile(con, crd):
     out = {"as_of": as_of(con), "person": person,
            "employment": _rows(con, 'select firm_crd, firm_name, start, "end", branch_city, branch_state from '
                                     'employment where crd = ? order by start desc', [crd])}
+    if _has(con, "rep_designations"):
+        out["designations"] = [r["designation"] for r in _rows(
+            con, "select designation from rep_designations where crd = ? order by designation", [crd])]
+    if _has(con, "rep_disclosures"):
+        d = _one(con, "select types from rep_disclosures where crd = ?", [crd])
+        out["disclosures"] = d["types"].split("; ") if d and d["types"] else []
+        out["disclosure_details"] = f"https://adviserinfo.sec.gov/individual/summary/{crd}"
+    if _has(con, "rep_outside_business"):
+        out["outside_business"] = [r["description"] for r in _rows(
+            con, "select description from rep_outside_business where crd = ?", [crd])]
     if _has(con, "adv_roles"):
         out["roles"] = _rows(con, "select firm_crd, firm_name, role, title, ownership, yrs_at_firm, book_owner from "
                                   "adv_roles where crd = ?", [crd])

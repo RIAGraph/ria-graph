@@ -231,15 +231,19 @@ def build_server(hosted=None):
             = None,
             firm_crd: Annotated[str | None, Field(description="CRD of the rep's current firm.")] = None,
             state: Annotated[str | None, Field(description=_STATE + " of the rep's current branch.")] = None,
+            designation: Annotated[str | None, Field(description="A designation the rep lists on IAPD: CFP, ChFC, "
+                                                                 "CFA, PFS or CIC (or part of its full name).")]
+            = None,
             limit: Annotated[int, Field(description=_LIMIT.format(25, 500))] = 25) -> dict[str, Any]:
-        """Find registered reps by name (partial), current firm CRD, or current branch state."""
-        return run(queries.search_people, name=name, firm_crd=firm_crd, state=state, limit=limit)
+        """Find registered reps by name (partial), current firm CRD, current branch state, or designation (CFP...)."""
+        return run(queries.search_people, name=name, firm_crd=firm_crd, state=state, designation=designation,
+                   limit=limit)
 
     @srv.tool(annotations=ann("Advisor profile"))
     def person_profile(crd: Annotated[str, Field(description="The rep's individual CRD number, as text (from "
                                                              "search_people).")]) -> dict[str, Any]:
-        """One rep by CRD: job history, role and ownership at their firm, teams they moved with, private placements
-        they were paid to sell, events."""
+        """One rep by CRD: job history, designations, disclosure types (flags; details link), outside business, role
+        and ownership at their firm, teams they moved with, private placements they were paid to sell, events."""
         return run(queries.person_profile, crd)
 
     @srv.tool(annotations=ann("Recent events"))
