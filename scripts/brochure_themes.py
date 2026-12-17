@@ -211,8 +211,17 @@ def _qualifies(theme, sent, firm_rx, before=""):
     return True
 
 
+EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)*")  # also catches a missing TLD
+PHONE_RE = re.compile(r"(\+?1[-. ]?)?\(?\b\d{3}\)?[-. ]?\d{3}[-. ]\d{4}\b")
+
+
+def scrub(text):
+    """Drop email addresses and phone numbers from evidence text (it ships ungated)."""
+    return PHONE_RE.sub("[removed]", EMAIL_RE.sub("[removed]", text))
+
+
 def extract(text, firm_name=""):
-    """(sorted themes, {theme: first qualifying sentence})."""
+    """(sorted themes, {theme: first qualifying sentence, emails and phones removed})."""
     text = re.sub(r"\s+", " ", text or "")
     firm_rx = _aliases(firm_name)
     evidence = {}
@@ -220,7 +229,7 @@ def extract(text, firm_name=""):
         for m in rx.finditer(text):
             sent = _sentence(text, m.start(), m.end())
             if sent and _qualifies(theme, sent, firm_rx, text[max(0, m.start() - SERVICE_WINDOW):m.start()]):
-                evidence[theme] = sent
+                evidence[theme] = scrub(sent)
                 break
     return sorted(evidence), evidence
 

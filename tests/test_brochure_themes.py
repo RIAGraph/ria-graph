@@ -188,3 +188,10 @@ def test_designation_text_future_plans_and_referral_contacts_do_not_tag():
               "Investors include our employees and their related estate planning vehicles.",
               "We may in the future establish separately managed accounts for large investors."]:
         assert themes(t) == [], t
+
+
+def test_evidence_has_emails_and_phones_removed():
+    tags, ev = bt.extract("We offer direct indexing to clients; ask jane.doe@gmail.com or bo@acmecap, or call (303) 555-1234.")
+    assert tags == ["direct indexing"]
+    assert "@" not in ev["direct indexing"] and "555-1234" not in ev["direct indexing"]
+    assert "[removed]" in ev["direct indexing"]
