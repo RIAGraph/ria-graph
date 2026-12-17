@@ -272,3 +272,9 @@ def test_proprietary_affiliate_wording():
                  "affiliates of Bank Corp. There are a limited number of products in which we or our affiliates have "
                  "an interest.")
     assert r["conflict_proprietary"] is True
+
+
+def test_disciplinary_nor_without_yes_or_no():
+    assert fc.disciplinary("Do you or your financial professionals have legal or disciplinary history? Morris & Wells "
+                           "nor any of its individual professionals have been involved in any legal or disciplinary "
+                           "events that are material.") == "No"

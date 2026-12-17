@@ -228,7 +228,7 @@ def _flat(text):
 
 _ANSWER = re.compile(r"(?:^|(?<=[\s?:>\"“]))(yes|no)(?=[\s.,;:!\-–—]|$)", re.I)
 _NO_PHRASE = re.compile(r"\bwe do not\b|\bdo(?:es)? not have any\b|\bhave no (?:legal|disciplinary|reportable)|"
-                        r"\bno (?:legal|disciplinary|reportable)\b|\bnone\b", re.I)
+                        r"\bno (?:legal|disciplinary|reportable)\b|\bnone\b|\bnor\b[^.]{0,120}\b(?:legal|disciplinary)", re.I)
 _YES_PHRASE = re.compile(r"\b[\w&.]+ (?:and (?:its|our|certain|some|one|a) [\w ]{0,40})?(?:do |does |currently )?(?:has|have|had) "
                          r"(?:a |some |certain |required |reportable )*(?:legal|disciplinary|reportable|regulatory|"
                          r"disclosures?)", re.I)
