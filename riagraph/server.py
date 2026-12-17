@@ -49,6 +49,10 @@ CATALOG = [
      ["nonprofits", "nonprofit_officers", "nonprofit_contractors", "nonprofit_formd"]),
     ("Licensed insurance agents in Florida and Texas (1.1M) and their carrier appointments.",
      ["producers", "producer_appointments", "producer_contacts"]),
+    ("Broker-dealers (the SEC's active list) with CRD, dual-registered RIAs and RIA affiliates; LEI per RIA.",
+     ["broker_dealers", "bd_affiliations", "firm_lei"]),
+    ("RIA deals since 2011 (who bought whom): new control owners, parent sales, successions, tuck-ins.",
+     ["deals"]),
 ]
 
 INSTRUCTIONS = """RIAGraph: open data on US registered investment advisers (RIAs), their reps and the market around

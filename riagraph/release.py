@@ -266,6 +266,39 @@ TABLES = [
            "is_401k", "from", "from_name", "to", "to_name"]),
     Table("f5500_ria_plans", "Per RIA and plan year: plans advised, participants, plan assets ($), plans won/lost.",
           "form5500/ria_plans.csv", ["crd", "year", "plans", "participants", "plan_assets", "plans_won", "plans_lost"]),
+    Table("broker_dealers", "Every active SEC-registered broker-dealer (the SEC's monthly list of active "
+          "broker-dealers): sec_number (8- file number), cik, name, address. crd = its FINRA CRD, found by crd_match: "
+          "adv_related (RIAs list that 8- number with this CRD on Form ADV Schedule D 7.A) | cik (its CIK is on one "
+          "RIA's Form ADV Item 1.D) | name_state (same name and state as one IAPD firm) | formd (same name as a Form D "
+          "selling broker with one CRD); blank when not found. ria_crd = crd when that firm is also a registered "
+          "adviser (dual registrant). affiliated_rias = other RIAs that list it as a related person.",
+          "firm_ids/broker_dealers.csv",
+          ["sec_number", "cik", "name", "street", "street2", "city", "state", "zip", "crd", "crd_match", "ria_crd",
+           "affiliated_rias"]),
+    Table("bd_affiliations", "Broker-dealers each RIA names as related persons on its current Form ADV (Schedule D "
+          "7.A, 8- file numbers only): ria_crd, bd_sec_number, bd_crd, bd_name; bd_active = on the SEC's current "
+          "active list.", "firm_ids/bd_affiliations.csv",
+          ["ria_crd", "bd_sec_number", "bd_crd", "bd_name", "bd_active"]),
+    Table("firm_lei", "Legal Entity Identifier (LEI) per RIA, checked against the GLEIF golden copy (CC0). method: "
+          "adv_1p (the firm's own Form ADV Item 1.P) | name_city (no 1.P: GLEIF has exactly one entity with the same "
+          "legal name in the same city and state, and no other firm matches it). gleif_status = LEI registration "
+          "status (ISSUED, LAPSED ...; a lapsed LEI still identifies the entity), entity_status = ACTIVE | INACTIVE.",
+          "firm_ids/firm_lei.csv",
+          ["crd", "lei", "method", "gleif_name", "gleif_status", "entity_status", "gleif_city", "gleif_state"]),
+    Table("deals", "RIA deals derived from filings (no deal database): one row per target and deal. kind: "
+          "new_control_owner (an entity newly owns 25%+ on Schedule A) | new_parent (the direct owner is unchanged, "
+          "a new 25%+ owner above it on Schedule B: the parent was sold or recapitalized) | succession (Form ADV "
+          "Section 4, 2011-2024) | absorbed (the firm's registration ended and most of its last advisors, 2+, joined "
+          "acquirer_crd: the footprint of a tuck-in, sometimes a team lift-out). date = YYYY-MM when the owner says "
+          "it acquired its stake, else the filing or end date (YYYY-MM-DD). adv_year = the Form ADV year it first "
+          "shows ('current' = since the 2024 filing). acquirer_deals = targets where that acquirer shows up. "
+          "target_aum_m = the target's last reported AUM before the deal ($M, as of aum_as_of). pe_backed = a "
+          "numbered fund or LP fund vehicle among the new owners (heuristic). confidence: high (repeat acquirer, a "
+          "registered firm as buyer, or Section 4) | medium | low (the new owner is named like the firm, e.g. the "
+          "founders' holding company, or its stake predates the previous filing): leave low out unless asked.",
+          "deals/deals.csv",
+          ["date", "year", "kind", "target_crd", "target_name", "target_aum_m", "aum_as_of", "acquirer_name",
+           "acquirer_crd", "acquirer_deals", "pe_backed", "confidence", "adv_year", "evidence"]),
     Table("brochure_firm_year", "Fields from Form ADV Part 2A brochures per firm and year: custodians, tech stack, "
           "fee types, account minimum, annuity/alts platforms, succession plan.", "brochures/firm_year.csv.gz",
           ["crd", "year", "date", "firm_name", "brochures", "min_account", "custodians", "tech", "annuity_platforms",

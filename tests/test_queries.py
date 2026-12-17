@@ -40,6 +40,20 @@ def test_firm_profile(con):
     assert queries.firm_profile(con, "nope") == {"error": "no firm with CRD nope"}
 
 
+def test_firm_profile_ids_and_deals(con):
+    p = queries.firm_profile(con, "100")
+    assert p["lei"] == {"lei": "5493002789CX3L0CJP65", "method": "adv_1p", "gleif_status": "ISSUED"}
+    assert p["affiliated_broker_dealers"] == [{"bd_sec_number": "8-70001", "bd_crd": "77",
+                                               "bd_name": "ACME SECURITIES, INC.", "bd_active": True}]
+    assert "broker_dealer" not in p  # ACME is not itself a broker-dealer
+    # deals as buyer, newest first; low-confidence rows (e.g. ACME's own holding company) left out
+    assert [(d["role"], d["target_crd"], d["kind"]) for d in p["deals"]] == [
+        ("acquirer", "200", "new_control_owner"), ("acquirer", "300", "absorbed")]
+    b = queries.firm_profile(con, "200")
+    assert b["broker_dealer"]["sec_number"] == "8-70002" and b["broker_dealer"]["cik"] == "0123"
+    assert [(d["role"], d["acquirer_name"]) for d in b["deals"]] == [("target", "ACME WEALTH")]
+
+
 def test_search_firms_by_tag(con):
     # the latest row per firm counts: 100's current filing has pension consulting, 200's 2024 filing has
     # retirement plans; 100's older 2024 row must not match on its own

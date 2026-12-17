@@ -38,6 +38,16 @@
 - `producers.npn` (national producer number, text) joins `producer_appointments` and `producer_contacts`. Florida
   lists agents from every state (non-resident licenses); Texas only adds city/state. `producers.crd` links an agent to
   `people` (name + state match, unique both sides). Filter lines with `lines like '%annuity%'` etc.
+- `broker_dealers` is the SEC's active broker-dealer list; `crd` is blank for about a third (not every BD can be
+  matched without BrokerCheck); say how it was found (`crd_match`). `ria_crd` set = dual registrant. Which RIAs name a
+  BD as an affiliate: `bd_affiliations` (Schedule D 7.A). `firm_lei.method` says whether the firm reported the LEI
+  itself (adv_1p) or it was matched by name + city (name_city).
+- `deals` is derived from filings, not a deal database: filter `confidence <> 'low'` by default, and say the date is
+  when the owner reports acquiring its stake (or when the target's registration ended for `absorbed`). Deals that
+  leave no trace in Form ADV or job history (asset purchases where the seller stays registered, non-RIA targets) are
+  missing. `firm_profile` lists a firm's deals as target or acquirer. Example: biggest acquirers since 2023:
+  `select acquirer_name, count(*) n, round(sum(target_aum_m)) aum_m from deals where year >= 2023 and confidence
+  <> 'low' and kind <> 'new_parent' group by 1 order by n desc limit 20`.
 
 ## Working on this repo
 - Layout:
