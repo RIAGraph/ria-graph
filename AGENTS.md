@@ -46,7 +46,8 @@
 - Gates: `.venv/bin/python -m pytest -q` and `ruff check .` (ruff 0.15).
 - Tests come first. Tests for the release and the MCP tools build a tiny fixture tree (`tests/conftest.py`).
   Never point tests at real data.
-- New tables or columns in the release go in `TABLES` in `riagraph/release.py`. That list is the privacy boundary:
+- New tables or columns in the release go in `TABLES` in `riagraph/release.py`; a new table also goes in `CATALOG`
+  in `riagraph/server.py` and the README's "What's in it" list (tests/test_instructions.py checks both). That list is the privacy boundary:
   never add crawl output, enrichment output, or anything that isn't public filing data. The one email table,
   `brochure_emails` (addresses firms print in their own SEC brochures), is gated (`--ship-emails`) and filtered by
   `riagraph/emails.py` (free-mail, regulators, third parties, opt-outs in `riagraph/data/email_optout.txt`).

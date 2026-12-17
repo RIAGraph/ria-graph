@@ -10,13 +10,34 @@ It answers questions like:
 - Who owns this RIA, and when did ownership change?
 - Which custodian, private-fund administrator or wrap sponsor does a firm use?
 - How fast is a firm growing once market returns are taken out, compared with its peers?
-- What's in a firm's 13F, and which ETF families does it hold?
+- Which CFPs work in Colorado, and which advisors there have a customer complaint or other disclosure?
+- Which firms are hybrid (advisers whose reps are also broker-dealer reps), sell insurance, or run private funds?
+- What's in a firm's 13F, with tickers, and what did it buy or sell since last quarter?
+- Which RIAs advise 401(k) plans, and which plans did they win or lose?
 - Which foundations pay an outside investment manager, and which RIA is it?
 - Which advisors also hold an insurance license, and which carriers appoint them?
 - What is a given advisor's work email? `enrich` returns the address the firm printed in its SEC brochure, or looks it up with **your own [Hunter](https://hunter.io) account** (free plan works). In a 20-rep test at small RIAs with no published email, Hunter found 19.
 
 <p align="center"><img src="docs/demo.png" alt="Claude answering 'Which Colorado RIAs over $1B gained a team of advisors this year?' with one RIAGraph team_moves call: a table of receiving firms, where each team came from, size, month and office" width="760"></p>
 <p align="center"><sub>A real answer, shortened: one <code>team_moves</code> call, about 20 seconds.</sub></p>
+
+## What's in it
+
+One monthly release, 50 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
+
+- Firms: every SEC, state and exempt reporting adviser (44k): name, kind, AUM, staff, office, website.
+- Reps (445k): job history, exams, CFP/ChFC/CFA designations, disclosures (customer complaint, regulatory, criminal...), outside business activities.
+- Advisor moves, new registrations, departures and AUM changes by day; teams that moved together.
+- Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, pension consulting, private funds).
+- AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, per-advisor ratios, industry benchmarks.
+- ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms published there.
+- 13F holdings per RIA by quarter, every position with ticker and change since last quarter, ETF families.
+- 401(k) and other DOL Form 5500 plans: sponsors, assets, advisors and recordkeepers paid, plans won/lost, insurance brokers paid.
+- Form D private placements since 2008: offerings, money raised, the RIA running the fund, executives, the brokers and reps paid to sell them.
+- Family offices seen in filings, and their people.
+- Bank trust departments: fiduciary assets per bank per quarter since 2001.
+- Private foundations and endowments ($25M+): assets, grants, officers, the investment managers they pay (matched to RIAs), their Form D filings.
+- Licensed insurance agents in Florida and Texas (1.1M) and their carrier appointments.
 
 ## Use it from an agent (no setup)
 
