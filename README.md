@@ -23,7 +23,7 @@ It answers questions like:
 
 ## What's in it
 
-One monthly release, 53 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
+One monthly release, 63 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
 
 - Firms: every SEC, state and exempt reporting adviser (44k): name, kind, AUM, staff, office, website.
 - Reps (445k): job history, exams, CFP/ChFC/CFA designations, disclosures (customer complaint, regulatory, criminal...), outside business activities.
@@ -271,5 +271,7 @@ ruff check .
 AGPL-3.0. You can use, change and self-host it. If you run a modified version as a service for others, you must publish your changes under the same license. A hosted version and a commercial license are available from Pythia Digital LLC.
 
 The source data are public records. This project is not affiliated with the SEC, FINRA or the DOL. Check each source's terms before you use the data commercially.
+
+Insurance agent data for Iowa: Iowa Insurance Division, CC BY 4.0 (data.iowa.gov). Broker-dealer and RIA LEIs: GLEIF golden copy, CC0.
 
 **Accuracy.** The data are as filed, and filings can be late or wrong. Some columns are estimates, and say so: `aum_nowcast` is a model, and when IAPD withholds a firm's home-office address, `firms.state` is filled from its other filings (`state_source` tells you which). Nothing here is investment advice or a statement about any firm or person. Found an error? Open an issue.

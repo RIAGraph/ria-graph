@@ -187,9 +187,14 @@ def describe(members, pairs):
     return sum(score(s) for s in inside.values()), conf, text, links
 
 
-def estimate(groups, moves, names, mass_by_firm=None, firm_names=None, max_team=MAX_TEAM):
-    """(team rows, member rows, oversize groups dropped)."""
+CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
+
+
+def estimate(groups, moves, names, mass_by_firm=None, firm_names=None, max_team=MAX_TEAM, min_confidence="low"):
+    """(team rows, member rows, oversize groups dropped). Reps missing from `names` (in the IAPD snapshot but not in
+    the current people roster) are left out; teams below min_confidence are dropped."""
     firm_names = firm_names or {}
+    groups = {k: {c: t for c, t in v.items() if names.get(c)} for k, v in groups.items()}
     by_key = collections.defaultdict(dict)
     for (key, a, b), s in pair_signals(groups, moves, names, mass_by_firm).items():
         by_key[key][(a, b)] = s
@@ -205,6 +210,8 @@ def estimate(groups, moves, names, mass_by_firm=None, firm_names=None, max_team=
             seen.add(sig)
             firm, city, st = key
             total, conf, text, links = describe(comp, by_key[key])
+            if CONFIDENCE_RANK[conf] < CONFIDENCE_RANK[min_confidence]:
+                continue
             starts = groups[key]
             tid = f"{firm}-{min(comp, key=int)}"
             teams.append({"team_id": tid, "firm_crd": firm, "firm_name": firm_names.get(firm, ""),
@@ -247,18 +254,19 @@ TEAM_COLS = ["team_id", "firm_crd", "firm_name", "branch_city", "branch_state", 
 MEMBER_COLS = ["team_id", "crd", "name", "start", "links"]
 
 
-def build(out, snap_dir=None, data=None):
+def build(out, snap_dir=None, data=None, min_confidence="medium"):
     snap_dir, reps, names, firm_names = _load(snap_dir, data)
     hist = lm.History(reps)
     groups = branch_groups(reps)
-    teams, members, dropped = estimate(groups, hist.voluntary, names, hist.mass_by_firm, firm_names)
+    teams, members, dropped = estimate(groups, hist.voluntary, names, hist.mass_by_firm, firm_names,
+                                      min_confidence=min_confidence)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     teams.sort(key=lambda t: (t["firm_crd"], t["branch_state"], t["branch_city"], t["team_id"]))
     _write(out / "branch_teams.csv", teams, TEAM_COLS)
     _write(out / "branch_team_members.csv", members, MEMBER_COLS)
     summary = {"built": date.today().isoformat(), "snapshot": snap_dir.name, "teams": len(teams),
-               "members": len(members), "oversize_dropped": dropped,
+               "members": len(members), "oversize_dropped": dropped, "min_confidence": min_confidence,
                "by_size": dict(sorted(collections.Counter(t["size"] for t in teams).items())),
                "by_confidence": dict(collections.Counter(t["confidence"] for t in teams)),
                "top_firms": collections.Counter(t["firm_name"] or t["firm_crd"] for t in teams).most_common(15)}
@@ -353,8 +361,14 @@ def main(argv=None):
         p.add_argument("--out", required=True)
         p.add_argument("--snapshot", help="IAPD snapshot dir (default: newest <data>/iapd/20*)")
         p.add_argument("--data", help="data root holding iapd/, events/snapshot/, teams/ (default: ./data)")
+        if name == "build":
+            p.add_argument("--min-confidence", choices=["low", "medium", "high"], default="medium",
+                           help="drop teams below this (default medium: surname-only teams stay out)")
     a = ap.parse_args(argv)
-    (build if a.cmd == "build" else validate)(a.out, a.snapshot, a.data)
+    if a.cmd == "build":
+        build(a.out, a.snapshot, a.data, a.min_confidence)
+    else:
+        validate(a.out, a.snapshot, a.data)
 
 
 if __name__ == "__main__":

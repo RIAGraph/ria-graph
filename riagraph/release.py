@@ -114,7 +114,7 @@ TABLES = [
           "weight. size 2-15 (bigger groups are branches, not teams, and are left out). branch_reps = current reps "
           "at that firm and branch. score = sum of link scores; signals = links of each kind inside the team. "
           "confidence: high (a pair has two signals, e.g. moved together twice) | medium (moved together once, or "
-          "family that joined together) | low (shared surname only). together_since = when the last member "
+          "family that joined together); surname-only teams (low) are left out of the release. together_since = when the last member "
           "started at the firm. Covers IAPD-registered reps only (BD-only reps are not in the feed).",
           "branch_teams/branch_teams.csv",
           ["team_id", "firm_crd", "firm_name", "branch_city", "branch_state", "size", "branch_reps", "score",
@@ -123,8 +123,8 @@ TABLES = [
           "they started at the firm, links = how many teammates they are linked to). An estimate, not filed data.",
           "branch_teams/branch_team_members.csv", ["team_id", "crd", "name", "start", "links"]),
     Table("adv_owners", "Form ADV Schedule A (direct owners, executive officers) and B (indirect owners), one row per "
-          "firm, year and person/entity. year='current' is the live filing. code = ownership band (A <5%, B 5-10%, "
-          "C 10-25%, D 25-50%, E 50-75%, F 75%+).", "adv/owners.csv.gz",
+          "firm, year and person/entity. year='current' is the live filing. code = ownership band (NA <5%, A 5-10%, "
+          "B 10-25%, C 25-50%, D 50-75%, E 75%+; F = general partner, trustee or elected manager, Schedule B).", "adv/owners.csv.gz",
           ["crd", "year", "filed", "schedule", "name", "kind", "title", "entity", "acquired", "code", "control",
            "owner_crd"]),
     Table("adv_owner_changes", "5%+ owners added or removed between a firm's consecutive yearly filings.",

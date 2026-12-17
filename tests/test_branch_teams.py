@@ -125,3 +125,24 @@ def test_recovered_at_old_firm_before_the_move():
     names = {"1": "A ONE", "2": "B TWO", "3": "C THREE"}
     assert bt.recovered(["1", "2", "3"], "A", d("2020-01-01"), reps, moves, names) == 2
     assert bt.recovered(["1", "3"], "A", d("2020-01-01"), reps, moves, names) == 0
+
+
+def test_estimate_skips_reps_missing_from_people_roster():
+    # a rep in the IAPD snapshot but no longer in the current people roster has no name: leave them out
+    groups = {("F", "DENVER", "CO"): {"1": d("2020-02-01"), "2": d("2020-02-10"), "9": d("2020-02-05")}}
+    moves = [mv("1", "A", "F", "2020-01-31"), mv("2", "A", "F", "2020-02-09"), mv("9", "A", "F", "2020-02-04")]
+    names = {"1": "AL ONE", "2": "BO TWO"}
+    teams, members, _ = bt.estimate(groups, moves, names)
+    assert [m["crd"] for m in members] == ["1", "2"] and teams[0]["size"] == 2
+    assert all(m["name"] for m in members)
+
+
+def test_estimate_min_confidence_drops_surname_only_teams():
+    groups = {("F", "DENVER", "CO"): {"1": d("2020-02-01"), "2": d("2020-02-10"), "3": d("2019-01-01"),
+                                      "4": d("2010-01-01")}}
+    moves = [mv("1", "A", "F", "2020-01-31"), mv("2", "A", "F", "2020-02-09")]
+    names = {"1": "AL ONE", "2": "BO TWO", "3": "CY RARE", "4": "DI RARE"}
+    names.update({f"x{i}": f"X{i} OTHER{i}" for i in range(1000)})
+    teams, members, _ = bt.estimate(groups, moves, names, min_confidence="medium")
+    assert [t["confidence"] for t in teams] == ["medium"]
+    assert {m["crd"] for m in members} == {"1", "2"}
