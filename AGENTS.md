@@ -24,6 +24,16 @@
   designations, disclosure types and outside business. Disclosures are flags only (`rep_disclosures`, from the SEC's
   IAPD feed): give the `disclosure_details` link for specifics, and don't call a flag a finding of wrongdoing (a
   customer complaint can be denied or closed with no payment).
+- Firm regulatory history: `firm_profile` returns `disclosures` (Form ADV Item 11 flags from the live filing, DRP counts
+  from the SEC bulk data through 2024) and `sec_actions` (SEC releases matched to the firm); `person_profile` returns
+  `sec_actions` matched to the rep. Profiles list only releases where the firm/rep is a respondent (named in the
+  SEC's title); `sec_actions_mentioned` counts releases that only mention it with its CRD (e.g. a barred rep's former
+  employer). Item 11 covers the firm and all its advisory affiliates: big firms answer yes because
+  of an affiliate, so check `drps_firm` (DRPs naming the firm itself) before saying the firm was charged, and give the
+  `details` link. A flag or a release is an allegation or a settlement (often without admitting or denying), not a
+  finding of wrongdoing; say so. `sec_action_matches` is deliberately conservative (CRD number next to the name in the
+  release text, or exact unique firm name + home state): most releases match nothing, and no match does not mean a
+  clean record. Administrative orders were read only when under the Advisers Act or naming a registered firm exactly.
 - For trends, rankings or comparisons, or whenever the user asks for a chart or graph, use `chart`. It takes SQL with
   x first and the number second; order and LIMIT the rows (15–30 read best). Put its `text_chart` in your reply in a
   code block, and give the HTML `path`.

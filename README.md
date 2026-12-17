@@ -23,10 +23,11 @@ It answers questions like:
 
 ## What's in it
 
-One monthly release, 50 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
+One monthly release, 53 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
 
 - Firms: every SEC, state and exempt reporting adviser (44k): name, kind, AUM, staff, office, website.
 - Reps (445k): job history, exams, CFP/ChFC/CFA designations, disclosures (customer complaint, regulatory, criminal...), outside business activities.
+- Firm regulatory history: Form ADV Item 11 disclosure flags (criminal, regulatory, civil) with DRP counts, and SEC enforcement actions since 2015 (litigation releases, administrative proceedings) matched to firms and reps.
 - Advisor moves, new registrations, departures and AUM changes by day; teams that moved together.
 - Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, pension consulting, private funds).
 - AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, per-advisor ratios, industry benchmarks.
