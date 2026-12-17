@@ -251,6 +251,17 @@ def firm_profile(con, crd):
         out["teams_joined"] = _rows(con, "select * from teams where to_crd = ? order by last_move desc limit 10", [crd])
         out["teams_lost"] = _rows(con, "select * from teams where from_crd = ? order by last_move desc limit 10",
                                   [crd])
+    if _has(con, "branch_teams"):
+        total = con.execute("select count(*) from branch_teams where firm_crd = ?", [crd]).fetchone()[0]
+        if total:
+            out["likely_teams"] = {
+                "estimate": True, "total": total,
+                "note": "Estimated from IAPD job history (same branch, moved together, family names), not filed data.",
+                "teams": _rows(con, """select t.team_id, t.branch_city, t.branch_state, t.size, t.confidence, t.signals,
+                                      t.together_since, (select string_agg(m.name, '; ' order by m.start, m.name)
+                                      from branch_team_members m where m.team_id = t.team_id) as members
+                                  from branch_teams t where firm_crd = ?
+                                  order by t.score desc, t.size desc, t.team_id limit 10""", [crd])}
     if _has(con, "events"):
         out["recent_events"] = _rows(con, "select * from events where firm_crd = ? or from_crd = ? or subject_crd = ? "
                                           "order by date desc limit 25", [crd, crd, crd])
@@ -311,6 +322,15 @@ def person_profile(con, crd):
     if _has(con, "team_members"):
         out["teams"] = _rows(con, "select t.* from teams t join team_members m using (team_id) where m.crd = ? "
                                   "order by t.last_move desc", [crd])
+    if _has(con, "branch_team_members"):
+        t = _one(con, "select t.* from branch_teams t join branch_team_members m using (team_id) where m.crd = ? "
+                      "order by t.score desc limit 1", [crd])
+        if t:
+            t["estimate"] = True
+            t["note"] = "Estimated from IAPD job history (same branch, moved together, family names), not filed data."
+            t["members"] = _rows(con, "select crd, name, start from branch_team_members where team_id = ? and crd <> ? "
+                                      "order by start, name", [t["team_id"], crd])
+            out["likely_team"] = t
     if _has(con, "formd_recipients"):
         out["private_placements_sold"] = _rows(con, "select filed, issuer, fund_type, bd_name, states from "
                                                     "formd_recipients where rep_crd = ? order by filed desc limit 25",

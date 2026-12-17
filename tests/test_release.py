@@ -49,8 +49,8 @@ def test_ids_stay_text(built_db):
 
 def test_missing_sources_are_skipped_and_manifest(built_db):
     tables = {r[0] for r in q(built_db, "select table_name from information_schema.tables")}
-    assert {"firms", "people", "employment", "events", "teams", "team_members", "adv_owners", "aum_nowcast",
-            "aum_industry", "_tables"} <= tables
+    assert {"firms", "people", "employment", "events", "teams", "team_members", "branch_teams",
+            "branch_team_members", "adv_owners", "aum_nowcast", "aum_industry", "_tables"} <= tables
     assert "f13_quarters" not in tables  # no 13F outputs in the fixture
     meta = dict(q(built_db, "select name, rows from _tables"))
     assert meta["firms"] == 2 and meta["events"] == 2

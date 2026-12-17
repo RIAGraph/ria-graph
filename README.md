@@ -28,6 +28,7 @@ One monthly release, 50 tables. Ask the connector "what data do you have?" or ca
 - Firms: every SEC, state and exempt reporting adviser (44k): name, kind, AUM, staff, office, website.
 - Reps (445k): job history, exams, CFP/ChFC/CFA designations, disclosures (customer complaint, regulatory, criminal...), outside business activities.
 - Advisor moves, new registrations, departures and AUM changes by day; teams that moved together.
+- Estimated advisor teams inside broker-dealers, wirehouses and large RIAs (an estimate from job history: same branch, moved together, family names).
 - Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, pension consulting, private funds).
 - AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, per-advisor ratios, industry benchmarks.
 - ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms published there.
@@ -74,7 +75,7 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 | Tool | What it does |
 |---|---|
 | `search_firms` | Search by name, state, city, kind (SEC/state/exempt), AUM range and Form ADV tag (e.g. financial planning, hybrid, affiliated broker-dealer, insurance, pension consulting, performance fee) |
-| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, clients and accounts by year, 13F by quarter and top positions with tickers and change since last quarter, 401(k) plans, Form ADV services, fees and client types, brochure fields, teams joined/lost, events |
+| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, clients and accounts by year, 13F by quarter and top positions with tickers and change since last quarter, 401(k) plans, Form ADV services, fees and client types, brochure fields, teams joined/lost, likely teams (estimate), events |
 | `search_people` / `person_profile` | Reps by name, firm, state or designation (CFP, ChFC, CFA...); job history, designations, disclosure types, outside business, role and ownership, team moves, private placements sold |
 | `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |
 | `team_moves` | Teams that moved together, by receiving firm state, AUM, date or one firm (joined/left), with member names |
@@ -135,6 +136,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `iapd.py` | Every registered rep's job history (`snapshot`), firm AUM and staff history since 2014 (`firm-history`) | IAPD compilation feeds, SEC monthly RIA files |
 | `events.py` | Daily events: new registrations, withdrawals, advisor moves/joins/departures, SEC↔state switches, name changes, 25%+ AUM changes | IAPD feeds, diffed day over day |
 | `teams.py` | Groups of advisors who moved between the same two firms together | IAPD job history |
+| `branch_teams.py` | ESTIMATED teams inside broker-dealers, wirehouses and large RIAs: reps in the same branch linked by moving together, shared uncommon surnames, joining together (an estimate, not filed data; `validate` checks it against known lift-outs) | IAPD job history (run after `teams.py`) |
 | `rep_details.py` | Each rep's disclosure flags (customer complaint, regulatory, criminal, termination...), designations and outside business activities (emails and phones removed) | IAPD individuals feed |
 | `adv_fetch.py` + `adv_schedules.py` | Owners (Schedules A/B) and ownership changes, officer/owner/advisor roles, custodians (5K3), private funds with auditor/administrator/custodian/prime broker (7B1), wrap programs (5I2), offices (1F), successions; services, client types, fees, other businesses and search tags from Items 5–7 (`adv_items`; SEC-registered firms only) | SEC bulk Form ADV 2011–2024 + each firm's current ADV PDF |
 | `aum_model.py` | AUM nowcast between filings, organic growth (net of market), peer growth percentile, ratios (AUM per advisor, clients per advisor, average account, HNW share) | SEC RIA files, FRED, Ken French data library |
@@ -155,6 +157,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 .venv/bin/python scripts/iapd.py firm-history            # SEC firm AUM/staff cache
 .venv/bin/python scripts/events.py run                   # first run backfills; then run daily (scripts/events_refresh.sh)
 .venv/bin/python scripts/teams.py build --out data/teams/$(date +%F)
+.venv/bin/python scripts/branch_teams.py build --out data/branch_teams/$(date +%F)   # then: validate --out <same>
 
 # Form ADV: bulk history (two zips, ~3 GB) + current PDFs (~2 h for all ~37k firms, resumable)
 mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
