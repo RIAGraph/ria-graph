@@ -332,3 +332,12 @@ def test_firm_profile_without_new_13f_columns(con):
     # old releases: f13_positions without ticker/status, no aum_reports -> the new keys are simply absent
     p = queries.firm_profile(con, "100")
     assert "top_positions_13f" not in p and "client_history" not in p
+
+
+def test_firm_profile_form_crs(con):
+    crs = queries.firm_profile(con, "100")["form_crs"]
+    assert crs["crs_url"] == "https://reports.adviserinfo.sec.gov/crs/crs_100.pdf"
+    assert crs["disciplinary_history"] is False and crs["account_minimum"] == 250000
+    assert crs["fee_types"] == ["asset-based", "hourly"] and crs["conflicts"] == ["third-party payments"]
+    assert crs["services"] == "financial planning; portfolio management"
+    assert "form_crs" not in queries.firm_profile(con, "200")  # no CRS on file

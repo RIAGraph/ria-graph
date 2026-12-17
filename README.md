@@ -31,6 +31,7 @@ One monthly release, 50 tables. Ask the connector "what data do you have?" or ca
 - Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, pension consulting, private funds).
 - AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, per-advisor ratios, industry benchmarks.
 - ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms published there.
+- Form CRS (client relationship summary) per retail-facing SEC adviser: services, account minimum, fee types, conflicts (proprietary products, revenue sharing, third-party payments, principal trading), its legal or disciplinary history yes/no answer, link to the PDF.
 - 13F: value, position count and asset mix per RIA per quarter; each position in the latest quarter with ticker and change since the previous quarter; ETF families.
 - 401(k) and other DOL Form 5500 plans: sponsors, assets, advisors and recordkeepers paid, plans won/lost, insurance brokers paid.
 - Form D private placements since 2008: offerings, money raised, the RIA running the fund, executives, the brokers and reps paid to sell them.

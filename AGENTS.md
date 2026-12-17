@@ -16,6 +16,12 @@
   designations, disclosure types and outside business. Disclosures are flags only (`rep_disclosures`, from the SEC's
   IAPD feed): give the `disclosure_details` link for specifics, and don't call a flag a finding of wrongdoing (a
   customer complaint can be denied or closed with no payment).
+- `form_crs` is each adviser's current Form CRS (client relationship summary), parsed from the PDF IAPD serves
+  (`crs_url`); `firm_profile.form_crs` shows it. Form CRS is an SEC rule, so state-registered firms are almost never
+  in it, and firms with no retail clients file none. Flags come from free text: a false flag can be a miss, so for
+  anything that matters open `crs_url`. `disciplinary_history` is the firm's own Yes/No answer (Yes = the firm or any
+  of its professionals has a disclosure; not a finding of wrongdoing). `fee_commissions` is only set for firms that
+  act as a broker. `account_minimum` is the smallest stated minimum in dollars (0 = none, empty = not stated).
 - For trends, rankings or comparisons, or whenever the user asks for a chart or graph, use `chart`. It takes SQL with
   x first and the number second; order and LIMIT the rows (15–30 read best). Put its `text_chart` in your reply in a
   code block, and give the HTML `path`.

@@ -244,6 +244,14 @@ def firm_profile(con, crd):
     if _has(con, "brochure_firm_year"):
         out["brochure"] = _one(con, "select * exclude (crd, firm_name) from brochure_firm_year where crd = ? "
                                     "order by year desc limit 1", [crd])
+    if _has(con, "form_crs"):
+        crs = _one(con, "select * exclude (crd) from form_crs where crd = ?", [crd])
+        if crs:
+            fees = [k[4:].replace("_", "-") for k in list(crs) if k.startswith("fee_") and crs.pop(k)]
+            conflicts = [k[9:].replace("_", " ").replace("third party", "third-party") for k in list(crs) if k.startswith("conflict_") and crs.pop(k)]
+            for k in [k for k in crs if k.startswith(("fee_", "conflict_"))]:
+                crs.pop(k)
+            out["form_crs"] = {**crs, "fee_types": fees, "conflicts": conflicts}
     if _has(con, "employment"):
         out["current_people"] = con.execute('select count(distinct crd) from employment where firm_crd = ? and '
                                             '"end" is null', [crd]).fetchone()[0]

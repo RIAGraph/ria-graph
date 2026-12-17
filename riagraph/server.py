@@ -32,6 +32,10 @@ CATALOG = [
     ("ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms "
      "published there.",
      ["brochure_firm_year", "brochure_switches", "brochure_emails"]),
+    ("Form CRS (client relationship summary) per retail-facing SEC adviser: services, account minimum, fee types, "
+     "conflicts (proprietary products, revenue sharing, third-party payments, principal trading), its legal or "
+     "disciplinary history yes/no answer, link to the PDF.",
+     ["form_crs"]),
     ("13F: value, position count and asset mix per RIA per quarter; each position in the latest quarter with ticker "
      "and change since the previous quarter; ETF families.",
      ["f13_quarters", "f13_positions", "f13_families", "f13_filers"]),

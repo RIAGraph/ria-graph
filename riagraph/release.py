@@ -266,6 +266,23 @@ TABLES = [
            "is_401k", "from", "from_name", "to", "to_name"]),
     Table("f5500_ria_plans", "Per RIA and plan year: plans advised, participants, plan assets ($), plans won/lost.",
           "form5500/ria_plans.csv", ["crd", "year", "plans", "participants", "plan_assets", "plans_won", "plans_lost"]),
+    Table("form_crs", "Form CRS (client relationship summary, Form ADV Part 3) per adviser, read from the current "
+          "PDF on IAPD (crs_url). Form CRS is an SEC rule for firms with retail clients, so nearly every row is an "
+          "SEC-registered adviser; a missing firm filed none. Parsed from free text, so treat flags as 'the CRS "
+          "says so', with misses possible. doc_date = the date printed on it (YYYY-MM when only month/year); "
+          "dual_registrant = also a broker-dealer; services = semicolon list (brokerage, digital advice, financial "
+          "planning, portfolio management, retirement plan services, third-party managers, wrap program); "
+          "account_minimum = smallest stated account/investment minimum in dollars (0 = none required; empty = not "
+          "stated); no_minimum = some service has none; fee_* = fee types it says clients pay (fee_commissions "
+          "only for firms that act as a broker); conflict_* = conflicts it names; disciplinary_history = its Yes (true) / No "
+          "(false) answer to 'Do you or your financial professionals have legal or disciplinary history?' (true when "
+          "the firm or any professional has one; empty = answer not readable). A Yes is a disclosure, not a finding "
+          "of wrongdoing. fetched = day of the download.",
+          "form_crs/form_crs.csv.gz",
+          ["crd", "crs_url", "doc_date", "dual_registrant", "services", "account_minimum", "no_minimum",
+           "fee_asset_based", "fee_hourly", "fee_fixed", "fee_commissions", "fee_wrap", "fee_performance",
+           "conflict_proprietary", "conflict_revenue_sharing", "conflict_third_party_payments",
+           "conflict_principal_trading", "disciplinary_history", "fetched"]),
     Table("brochure_firm_year", "Fields from Form ADV Part 2A brochures per firm and year: custodians, tech stack, "
           "fee types, account minimum, annuity/alts platforms, succession plan.", "brochures/firm_year.csv.gz",
           ["crd", "year", "date", "firm_name", "brochures", "min_account", "custodians", "tech", "annuity_platforms",
