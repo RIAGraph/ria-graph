@@ -47,7 +47,8 @@ CATALOG = [
     ("Private foundations and endowments ($25M+): assets, grants, officers, the investment managers they pay "
      "(matched to RIAs), their Form D filings.",
      ["nonprofits", "nonprofit_officers", "nonprofit_contractors", "nonprofit_formd"]),
-    ("Licensed insurance agents in Florida and Texas (1.1M) and their carrier appointments.",
+    ("Licensed insurance agents in Florida, Texas, Iowa and Nevada (agents from every state via non-resident "
+     "licenses) and their carrier appointments (FL, TX).",
      ["producers", "producer_appointments", "producer_contacts"]),
 ]
 

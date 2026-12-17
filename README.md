@@ -3,7 +3,7 @@
 
 # RIAGraph
 
-Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day, plus the wider market around them: family offices, bank trust departments, foundations and endowments, private placements, small-plan brokers, and 1.1 million licensed insurance agents (Florida and Texas). Connect it to Claude, or any MCP client, by pasting one URL (`https://mcp.riagraph.com/mcp`), then ask in plain English. There's nothing to install and no key. The data comes from free public filings (SEC, FINRA/IAPD, DOL, IRS, FFIEC, state insurance regulators), and the code that builds it is open source.
+Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day, plus the wider market around them: family offices, bank trust departments, foundations and endowments, private placements, small-plan brokers, and 1.2 million licensed insurance agents (Florida, Texas, Iowa and Nevada). Connect it to Claude, or any MCP client, by pasting one URL (`https://mcp.riagraph.com/mcp`), then ask in plain English. There's nothing to install and no key. The data comes from free public filings (SEC, FINRA/IAPD, DOL, IRS, FFIEC, state insurance regulators), and the code that builds it is open source.
 
 It answers questions like:
 - Which advisors changed firms this week, and did they move as a team?
@@ -37,7 +37,7 @@ One monthly release, 50 tables. Ask the connector "what data do you have?" or ca
 - Family offices seen in filings, and their people.
 - Bank trust departments: fiduciary assets per bank per quarter since 2001.
 - Private foundations and endowments ($25M+): assets, grants, officers, the investment managers they pay (matched to RIAs), their Form D filings.
-- Licensed insurance agents in Florida and Texas (1.1M) and their carrier appointments.
+- Licensed insurance agents in Florida, Texas, Iowa and Nevada (agents from every state via non-resident licenses) and their carrier appointments (FL, TX).
 
 ## Use it from an agent (no setup)
 
@@ -143,7 +143,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `family_offices.py` | US family offices seen in filings (registered multi-family offices, people and family-named 13F filers, exempt reporting advisers), their Form D vehicles, owners, 13F signers | Form ADV, Form 13F, Form D (run after those) |
 | `banks.py` | Banks and trust companies with trust powers (incl. state trust companies with no Call Report), parent holding company, website, matching RIA; fiduciary assets and accounts per quarter since 2001 | FFIEC Call Reports (Schedule RC-T), FFIEC NIC, FDIC BankFind |
 | `nonprofits.py` | Private foundations and endowed charities ($25M+): assets, endowment, grants, officers and trustees with pay, the investment managers they pay (matched to RIAs), their own 13F filings and Form D offerings | IRS Form 990 / 990-PF e-file XML (TEOS), IRS Business Master File |
-| `producers.py` | Licensed insurance agents in Florida (agents from every state, via non-resident licenses) and Texas: lines (life, annuity, variable annuity, health, P&C), carrier appointments, matching IAPD rep; Florida work emails, business phones and addresses (gated like brochure emails) | Florida DFS licensee bulk downloads, Texas DOI on data.texas.gov |
+| `producers.py` | Licensed insurance agents in Florida, Iowa and Nevada (agents from every state, via non-resident licenses) and Texas: lines (life, annuity, variable annuity, health, P&C), carrier appointments (FL, TX), matching IAPD rep; work emails and business phones the states publish, Florida business addresses (gated like brochure emails) | Florida DFS licensee bulk downloads, Texas DOI on data.texas.gov, Iowa Insurance Division on data.iowa.gov (CC BY 4.0), Nevada Division of Insurance producer lists |
 | `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them; small plans (5500-SF) with broker fees, TPA and custodian; insurance brokers and commissions (Schedule A) | DOL Form 5500, 5500-SF, Schedules A, C, H |
 | `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
 | `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
@@ -172,7 +172,7 @@ mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
 .venv/bin/python scripts/banks.py build --out data/banks/$(date +%F)
 .venv/bin/python scripts/nonprofits.py fetch    # ~30k filings by HTTP range request from the IRS zips; reruns fetch only new ones
 .venv/bin/python scripts/nonprofits.py build --out data/nonprofits/$(date +%F)
-.venv/bin/python scripts/producers.py fetch    # FL + TX daily files, ~1.5 GB raw (kept gzipped, newest two)
+.venv/bin/python scripts/producers.py fetch    # FL + TX daily files, IA + NV lists, ~1.6 GB raw (kept gzipped, newest two)
 .venv/bin/python scripts/producers.py build --out data/producers/$(date +%F)
 .venv/bin/python scripts/form5500.py fetch && .venv/bin/python scripts/form5500.py build
 ```
@@ -244,7 +244,7 @@ Only the tables and columns listed in `riagraph/release.py` (`TABLES`) are shipp
 
 Emails in a release come from two public sources. The first is the addresses firms print in their own Form ADV Part 2A brochures (`scripts/brochure_emails.py`, table `brochure_emails`, with the source brochure and its date). That table ships only with `riagraph release build --ship-emails`. Free-mail, regulator and third-party addresses are left out, and so is anyone on the opt-out list.
 
-`producer_contacts` (work emails, business phones and business addresses that Florida publishes for every agent it licenses, `scripts/producers.py`) has its own gate, `--ship-contacts`, which stays off until the legal review clears regulator-filed emails. Free-mail emails and mailing addresses never ship; the opt-out list applies here too. Anyone can remove their own address by emailing **optout@riagraph.com** from it: it is gone from the hosted service within minutes and from the downloadable data with the next monthly release (how it works: `deploy/README.md`, "Opt-outs"). To keep an address (or a whole domain) out of every future release yourself:
+`producer_contacts` (work emails, business phones and business addresses that Florida, Iowa and Nevada publish for the agents they license, `scripts/producers.py`) has its own gate, `--ship-contacts`, which stays off until the legal review clears regulator-filed emails. Free-mail emails and mailing addresses never ship; the opt-out list applies here too. Anyone can remove their own address by emailing **optout@riagraph.com** from it: it is gone from the hosted service within minutes and from the downloadable data with the next monthly release (how it works: `deploy/README.md`, "Opt-outs"). To keep an address (or a whole domain) out of every future release yourself:
 
 ```sh
 .venv/bin/riagraph release optout someone@firm.com     # or @firm.com; stores only a sha256 hash in riagraph/data/email_optout.txt
