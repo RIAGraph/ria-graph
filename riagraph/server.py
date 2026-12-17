@@ -24,6 +24,9 @@ CATALOG = [
      ["firm_disclosures", "sec_actions", "sec_action_matches"]),
     ("Advisor moves, new registrations, departures and AUM changes by day; teams that moved together.",
      ["events", "teams", "team_members"]),
+    ("Estimated advisor teams inside broker-dealers, wirehouses and large RIAs (an estimate from job history: "
+     "same branch, moved together, family names).",
+     ["branch_teams", "branch_team_members"]),
     ("Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, "
      "successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, "
      "pension consulting, private funds).",
@@ -280,8 +283,8 @@ def build_server(hosted=None):
         organic growth, clients and accounts by year with year-over-year change, 13F by quarter, top 13F positions
         (ticker, value, change since last quarter) and counts of new/increased/decreased/closed positions, 401(k)
         plans, Form ADV services/fees/client types, brochure fields, brochure themes with the sentence behind each,
-        headcount, teams joined/lost, recent events, Form ADV Item 11 disclosure flags and DRP counts, SEC
-        enforcement releases that name the firm."""
+        headcount, teams joined/lost, likely teams inside the firm (an estimate), recent events, Form ADV Item 11
+        disclosure flags and DRP counts, SEC enforcement releases that name the firm."""
         return run(queries.firm_profile, crd)
 
     @srv.tool(annotations=ann("Search advisors"))
@@ -302,8 +305,8 @@ def build_server(hosted=None):
     def person_profile(crd: Annotated[str, Field(description="The rep's individual CRD number, as text (from "
                                                              "search_people).")]) -> dict[str, Any]:
         """One rep by CRD: job history, designations, disclosure types (flags; details link), outside business, role
-        and ownership at their firm, teams they moved with, private placements they were paid to sell, events, SEC
-        enforcement releases that give the rep's CRD."""
+        and ownership at their firm, teams they moved with, their likely team now (an estimate), private placements
+        they were paid to sell, events, SEC enforcement releases that give the rep's CRD."""
         return run(queries.person_profile, crd)
 
     @srv.tool(annotations=ann("Recent events"))

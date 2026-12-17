@@ -45,6 +45,11 @@
   (`prev_period`) and `status` (judged by shares). `ticker` is blank when unknown: name the holding by issuer + class.
   Client counts by year are in `aum_reports` (`firm_profile.client_history` has the last 6).
 - In `teams` and `events`, `city` and `state` are where the advisor landed, not the firm's headquarters.
+- `branch_teams` / `branch_team_members` are an ESTIMATE (no filing names teams): reps at the same firm and branch
+  linked by moving together, an uncommon shared surname, or joining together. Say "likely team" and give `confidence`
+  and `signals`; never present one as a filed or confirmed team. Only firms with 50+ current reps are scanned, teams are
+  2-15 people, and BD-only reps (not in the IAPD feed) are missing, so counts run below industry team counts.
+  `firm_profile.likely_teams` and `person_profile.likely_team` surface them. `teams` (lift-outs) is observed moves.
 - `banks_trust.rssd` is the Federal Reserve ID (joins `bank_trust_quarters`); `crd` is set only when the bank or
   trust company is also a registered adviser. State trust companies file no Call Report, so their figures are blank.
 - `nonprofits.ein` joins `nonprofit_officers` and `nonprofit_contractors`. To find who manages a foundation's or

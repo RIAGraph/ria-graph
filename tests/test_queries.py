@@ -33,6 +33,9 @@ def test_firm_profile(con):
     assert p["aum_nowcast"]["nowcast_m"] == 1700
     assert p["current_people"] == 2
     assert [t["team_id"] for t in p["teams_joined"]] == ["T1"]
+    lt = p["likely_teams"]
+    assert lt["estimate"] and lt["teams"][0]["team_id"] == "100-1" and lt["total"] == 1
+    assert lt["teams"][0]["members"] == "JANE DOE; JOHN ROE"
     assert {e["type"] for e in p["recent_events"]} == {"advisor_move", "aum_change"}
     assert p["services"]["year"] == "current" and p["services"]["bd_affiliate"] == 1
     assert p["services"]["bd_reps"] == 4
@@ -78,6 +81,9 @@ def test_people(con):
     assert [e["firm_crd"] for e in p["employment"]] == ["100", "200"]  # newest first
     assert p["roles"][0]["role"] == "owner"
     assert p["teams"][0]["team_id"] == "T1"
+    assert p["likely_team"]["team_id"] == "100-1" and p["likely_team"]["estimate"]
+    assert [m["crd"] for m in p["likely_team"]["members"]] == ["2"]  # the others, not the person
+    assert "likely_team" not in queries.person_profile(con, "3")
     assert p["private_placements_sold"][0]["issuer"] == "FUND LP"
 
 

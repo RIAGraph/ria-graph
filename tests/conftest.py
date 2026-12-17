@@ -130,6 +130,12 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
          [["100", "2024", "2024-03-01", "ACME WEALTH", "1", "estate planning"],
           ["100", "2026", "2026-03-01", "ACME WEALTH", "1", "direct indexing;estate planning"],
           ["200", "2026", "2026-01-01", "BETA ADVISORS", "2", ""]])
+    _csv(root / "branch_teams" / d / "branch_teams.csv",
+         ["team_id", "firm_crd", "firm_name", "branch_city", "branch_state", "size", "branch_reps", "score",
+          "confidence", "signals", "together_since"],
+         [["100-1", "100", "ACME WEALTH", "DENVER", "CO", "2", "2", "2", "medium", "moved_together 1", "2025-06-20"]])
+    _csv(root / "branch_teams" / d / "branch_team_members.csv", ["team_id", "crd", "name", "start", "links"],
+         [["100-1", "1", "JANE DOE", "2025-06-01", "1"], ["100-1", "2", "JOHN ROE", "2025-06-20", "1"]])
     _csv(root / "brochure_emails" / d / "emails.csv.gz",
          ["crd", "firm_name", "email", "kind", "rep_crd", "rep_name", "brochure_id", "brochure_date", "source_url"],
          [["100", "ACME WEALTH", e, k, rc, rn, "12", "2026-03-01", "https://x/?BRCHR_VRSN_ID=12"]
