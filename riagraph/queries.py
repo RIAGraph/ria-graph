@@ -3,6 +3,7 @@
 import csv
 import datetime as dt
 import decimal
+import json
 import re
 from pathlib import Path
 
@@ -159,16 +160,30 @@ def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=Non
     if max_aum_m is not None:
         where.append("aum_m <= ?")
         p.append(max_aum_m)
-    tags = _has(con, "adv_items")
+    tags, themes = _has(con, "adv_items"), _has(con, "brochure_themes")
     if tag:
-        if not tags:
+        if not (tags or themes):
             return {"error": "firm tags (adv_items) are not in this release"}
-        where.append("t.tags ilike ?")
-        p.append(f"%{tag.strip()}%")
+        # Form ADV tags match by substring; brochure themes only by whole theme name ('insurance' must not pull in
+        # every firm whose brochure mentions insurance planning)
+        conds = []
+        if tags:
+            conds.append("t.tags ilike ?")
+            p.append(f"%{tag.strip()}%")
+        if themes:
+            conds.append("list_contains(string_split(lower(coalesce(b.themes, '')), ';'), ?)")
+            p.append(tag.strip().lower())
+        where.append(f"({' or '.join(conds)})")
     limit = max(1, min(int(limit), 500))
     w = f"where {' and '.join(where)}" if where else ""
-    src = f"firms left join ({LATEST_TAGS}) t using (crd)" if tags else "firms"
-    cols = "crd, name, kind, aum_m, advisors, staff, city, state, website, last_filed" + (", t.tags" if tags else "")
+    src = "firms"
+    cols = "crd, name, kind, aum_m, advisors, staff, city, state, website, last_filed"
+    if tags:
+        src += f" left join ({LATEST_TAGS}) t using (crd)"
+        cols += ", t.tags"
+    if themes:
+        src += " left join (select crd, themes from brochure_themes) b using (crd)"
+        cols += ", b.themes"
     firms = _rows(con, f"select {cols} from {src} {w} order by aum_m desc nulls last, name limit {limit}", p)
     total = con.execute(f"select count(*) from {src} {w}", p).fetchone()[0]
     return {"as_of": as_of(con), "total": total, "firms": firms}
@@ -244,6 +259,16 @@ def firm_profile(con, crd):
     if _has(con, "brochure_firm_year"):
         out["brochure"] = _one(con, "select * exclude (crd, firm_name) from brochure_firm_year where crd = ? "
                                     "order by year desc limit 1", [crd])
+    if _has(con, "brochure_themes"):
+        bt = _one(con, "select year, date, themes, evidence from brochure_themes where crd = ?", [crd])
+        if bt:
+            try:
+                ev = json.loads(bt["evidence"] or "{}")
+            except ValueError:
+                ev = {}
+            bt["themes"] = [t for t in (bt["themes"] or "").split(";") if t]
+            bt["evidence"] = {k: v if len(v) <= 300 else v[:297] + "..." for k, v in ev.items()}
+            out["brochure_themes"] = bt
     if _has(con, "employment"):
         out["current_people"] = con.execute('select count(distinct crd) from employment where firm_crd = ? and '
                                             '"end" is null', [crd]).fetchone()[0]

@@ -12,6 +12,13 @@
   distributor. Say which one you used. Tags come from `adv_items` (Form ADV Items 5-7), latest row per
   firm. Both sources (SEC bulk 2011-2024, SEC monthly file for `current`) cover SEC-registered firms only: a state
   firm has tags only if it was once SEC-registered, so a tag search misses most state firms.
+- Brochure themes (`brochure_themes`, latest brochure year per firm; `brochure_themes_year` per year) come from the
+  firm's own Part 2A text, not a Form ADV check box. `search_firms(tag=...)` matches them by whole theme name
+  (e.g. `tag="direct indexing"`, `"crypto"`, `"physicians"`) and returns them as `themes`, next to the ADV `tags`:
+  say which one matched. `firm_profile.brochure_themes.evidence` has the sentence behind each theme; quote it when it
+  matters. Tagging is conservative (negations, risk disclosures and boilerplate asset lists don't count), so a
+  missing theme is not proof the firm doesn't offer it. Planning themes (estate, tax, insurance planning) are common
+  because many financial-planning descriptions list them.
 - Reps by designation: `search_people(designation="CFP")` (also ChFC, CFA, PFS, CIC). `person_profile` lists
   designations, disclosure types and outside business. Disclosures are flags only (`rep_disclosures`, from the SEC's
   IAPD feed): give the `disclosure_details` link for specifics, and don't call a flag a finding of wrongdoing (a
