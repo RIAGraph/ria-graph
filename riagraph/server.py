@@ -12,9 +12,52 @@ from pydantic import Field
 
 from riagraph import __version__, data, queries
 
-INSTRUCTIONS = """RIAGraph: every SEC and state registered investment adviser (RIA), its reps, owners, custodians,
-private funds, AUM history and organic growth, 13F holdings, 401(k) plans, Form D private placements, advisor
-moves and teams that moved together. Built from public SEC/IAPD/DOL filings; the free release is monthly.
+# What the release holds, one line per dataset, with the tables behind it (tests check every shipped table is here).
+CATALOG = [
+    ("Firms: every SEC, state and exempt reporting adviser (44k): name, kind, AUM, staff, office, website.",
+     ["firms"]),
+    ("Reps (445k): job history, exams, CFP/ChFC/CFA designations, disclosures (customer complaint, "
+     "regulatory, criminal...), outside business activities.",
+     ["people", "employment", "rep_designations", "rep_disclosures", "rep_outside_business"]),
+    ("Advisor moves, new registrations, departures and AUM changes by day; teams that moved together.",
+     ["events", "teams", "team_members"]),
+    ("Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, "
+     "successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, "
+     "pension consulting, private funds).",
+     ["adv_owners", "adv_owner_changes", "adv_roles", "adv_custodians", "adv_private_funds", "adv_wrap_programs",
+      "adv_offices", "adv_successions", "adv_items"]),
+    ("AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, "
+     "per-advisor ratios, industry benchmarks.",
+     ["aum_reports", "aum_growth", "aum_nowcast", "aum_ratios", "aum_industry"]),
+    ("ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms "
+     "published there.",
+     ["brochure_firm_year", "brochure_switches", "brochure_emails"]),
+    ("13F holdings per RIA by quarter, every position with ticker and change since last quarter, ETF families.",
+     ["f13_quarters", "f13_positions", "f13_families", "f13_filers"]),
+    ("401(k) and other DOL Form 5500 plans: sponsors, assets, advisors and recordkeepers paid, plans won/lost, "
+     "insurance brokers paid.",
+     ["f5500_plans", "f5500_providers", "f5500_switches", "f5500_ria_plans", "f5500_ins_brokers"]),
+    ("Form D private placements since 2008: offerings, money raised, the RIA running the fund, executives, "
+     "the brokers and reps paid to sell them.",
+     ["formd_offerings", "formd_offering_years", "formd_recipients", "formd_issuer_ria", "formd_people"]),
+    ("Family offices seen in filings, and their people.", ["family_offices", "family_office_people"]),
+    ("Bank trust departments: fiduciary assets per bank per quarter since 2001.",
+     ["banks_trust", "bank_trust_quarters"]),
+    ("Private foundations and endowments ($25M+): assets, grants, officers, the investment managers they pay "
+     "(matched to RIAs), their Form D filings.",
+     ["nonprofits", "nonprofit_officers", "nonprofit_contractors", "nonprofit_formd"]),
+    ("Licensed insurance agents in Florida and Texas (1.1M) and their carrier appointments.",
+     ["producers", "producer_appointments", "producer_contacts"]),
+]
+
+INSTRUCTIONS = """RIAGraph: open data on US registered investment advisers (RIAs), their reps and the market around
+them, built from public SEC, FINRA/IAPD, DOL, IRS, FFIEC and state insurance filings. The free release is monthly.
+
+What data it has:
+""" + "\n".join(f"- {line}" for line, _ in CATALOG) + """
+
+When the user asks what data is available or what they can get, list the datasets above with an example
+question for each; call describe_tables for every table, row count and column.
 
 Start with search_firms / search_people to get CRD numbers, then firm_profile / person_profile.
 recent_events lists advisor moves, new registrations, AUM changes; team_moves lists teams that moved together.
@@ -183,7 +226,8 @@ def build_server(hosted=None):
             description="One table name to describe, e.g. 'firms'. Leave empty to list every table.")] = None,
     ) -> dict[str, Any]:
         """Every table (or just `table`) with row count, description and columns as "name type". Read once before
-        writing SQL; not needed for questions the other tools answer."""
+        writing SQL, or when the user asks what data is available; not needed for questions the other tools
+        answer."""
         return run(queries.describe_tables, table=table)
 
     @srv.tool(annotations=ann("Run read-only SQL"))
