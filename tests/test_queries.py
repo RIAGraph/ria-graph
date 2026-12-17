@@ -118,6 +118,19 @@ def test_download_installs_release(tmp_path, built_db, monkeypatch):
     assert data.status()["as_of"] == "2026-01-15"
 
 
+def test_people_designations_and_disclosures(con):
+    assert [p["name"] for p in queries.search_people(con, designation="cfp")["people"]] == ["JANE DOE"]
+    assert [p["name"] for p in queries.search_people(con, designation="Chartered Financial Analyst")["people"]] == [
+        "AMY POE"]
+    assert queries.search_people(con, designation="cfp", state="tx")["total"] == 0
+    p = queries.person_profile(con, "1")
+    assert p["designations"] == ["Certified Financial Planner"]
+    assert p["disclosures"] == [] and p["outside_business"] == ["Licensed insurance agent"]
+    p = queries.person_profile(con, "2")
+    assert p["disclosures"] == ["customer complaint", "termination"]
+    assert p["disclosure_details"] == "https://adviserinfo.sec.gov/individual/summary/2"
+
+
 def test_mcp_server_lists_and_calls_tools(built_db, monkeypatch):
     from mcp import Client
 
@@ -130,9 +143,11 @@ def test_mcp_server_lists_and_calls_tools(built_db, monkeypatch):
             names = {t.name for t in (await c.list_tools()).tools}
             res = await c.call_tool("search_firms", {"name": "beta"})
             tagged = await c.call_tool("search_firms", {"tag": "pension consulting"})
-            return names, res, tagged
+            cfp = await c.call_tool("search_people", {"designation": "CFP"})
+            return names, res, tagged, cfp
 
-    names, res, tagged = asyncio.run(go())
+    names, res, tagged, cfp = asyncio.run(go())
+    assert [p["crd"] for p in json.loads(cfp.content[0].text)["people"]] == ["1"]
     assert [f["crd"] for f in json.loads(tagged.content[0].text)["firms"]] == ["100"]
     assert {"data_status", "update_data", "describe_tables", "sql", "search_firms", "firm_profile",
             "search_people", "person_profile", "recent_events", "team_moves"} <= names

@@ -137,6 +137,15 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
               "https://x/?BRCHR_VRSN_ID=12"],
              ["200", "BETA ADVISORS", "carl@betaadv.com", "person", "5", "CARL DUAL", "21", "2026-01-01", "u21"]]
             if enrich else []))
+    rd = root / "rep_details" / d
+    _csv(rd / "disclosures.csv.gz",
+         ["crd", "customer_complaint", "regulatory", "criminal", "civil", "termination", "bankruptcy", "bond",
+          "judgment", "investigation", "types"],
+         [["2", "true", "false", "false", "false", "true", "false", "false", "false", "false",
+           "customer complaint; termination"]])
+    _csv(rd / "designations.csv.gz", ["crd", "designation"],
+         [["1", "Certified Financial Planner"], ["3", "Chartered Financial Analyst"]])
+    _csv(rd / "outside_business.csv.gz", ["crd", "description"], [["1", "Licensed insurance agent"]])
     ac = root / "raw" / "adv_current" / d / "100.txt.gz"
     ac.parent.mkdir(parents=True)
     ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"

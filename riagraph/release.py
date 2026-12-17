@@ -53,6 +53,18 @@ TABLES = [
           "current firms."),
     Table("employment", "Job history per rep: one row per registration spell (firm_crd, start, end; end empty = "
           "current). branch_city/branch_state only for current jobs."),
+    Table("rep_disclosures", "Reps with at least one disclosure on IAPD, one row per rep: true/false per kind "
+          "(customer_complaint, regulatory, criminal, civil, termination, bankruptcy, bond, judgment, investigation) "
+          "and types (the set ones, as text). Flags as the SEC's IAPD feed reports them (the IAPD page can leave some "
+          "customer complaints off); details are at https://adviserinfo.sec.gov/individual/summary/<crd>.", "rep_details/disclosures.csv.gz",
+          ["crd", "customer_complaint", "regulatory", "criminal", "civil", "termination", "bankruptcy", "bond",
+           "judgment", "investigation", "types"]),
+    Table("rep_designations", "Professional designations reps list on IAPD (Certified Financial Planner, Chartered "
+          "Financial Consultant, Chartered Financial Analyst, Personal Financial Specialist, Chartered Investment "
+          "Counselor), one row per rep and designation.", "rep_details/designations.csv.gz", ["crd", "designation"]),
+    Table("rep_outside_business", "Outside business activities reps report on IAPD (insurance agency, real estate, "
+          "tax prep...), free text, one row per activity; emails and phone numbers removed.",
+          "rep_details/outside_business.csv.gz", ["crd", "description"]),
     Table("events", "Dated changes found in the daily IAPD feeds: new_registration, advisor_move (subject moved from "
           "from_crd to firm_crd), advisor_join, advisor_departure, withdrawal, switch_to_sec, switch_to_state, "
           "era_to_ria, name_change, aum_change (25%+), left_industry. The free release is refreshed monthly.",
