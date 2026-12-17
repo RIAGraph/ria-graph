@@ -386,3 +386,12 @@ def test_firm_disclosures_and_sec_actions(con):
     p = queries.person_profile(con, "2")
     assert [(a["release_no"], a["method"]) for a in p["sec_actions"]] == [("LR-7", "crd_in_text")]
     assert queries.person_profile(con, "1")["sec_actions"] == []
+
+
+def test_firm_profile_form_crs(con):
+    crs = queries.firm_profile(con, "100")["form_crs"]
+    assert crs["crs_url"] == "https://reports.adviserinfo.sec.gov/crs/crs_100.pdf"
+    assert crs["disciplinary_history"] is False and crs["account_minimum"] == 250000
+    assert crs["fee_types"] == ["asset-based", "hourly"] and crs["conflicts"] == ["third-party payments"]
+    assert crs["services"] == "financial planning; portfolio management"
+    assert "form_crs" not in queries.firm_profile(con, "200")  # no CRS on file

@@ -300,6 +300,14 @@ def firm_profile(con, crd):
             bt["themes"] = [t for t in (bt["themes"] or "").split(";") if t]
             bt["evidence"] = {k: v if len(v) <= 300 else v[:297] + "..." for k, v in ev.items()}
             out["brochure_themes"] = bt
+    if _has(con, "form_crs"):
+        crs = _one(con, "select * exclude (crd) from form_crs where crd = ?", [crd])
+        if crs:
+            fees = [k[4:].replace("_", "-") for k in list(crs) if k.startswith("fee_") and crs.pop(k)]
+            conflicts = [k[9:].replace("_", " ").replace("third party", "third-party") for k in list(crs) if k.startswith("conflict_") and crs.pop(k)]
+            for k in [k for k in crs if k.startswith(("fee_", "conflict_"))]:
+                crs.pop(k)
+            out["form_crs"] = {**crs, "fee_types": fees, "conflicts": conflicts}
     if _has(con, "employment"):
         out["current_people"] = con.execute('select count(distinct crd) from employment where firm_crd = ? and '
                                             '"end" is null', [crd]).fetchone()[0]

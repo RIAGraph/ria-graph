@@ -199,6 +199,14 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
            "false", "high", "", "Registration ended 2023-11-10; 2 of its last 2 advisors joined ACME WEALTH"],
           ["2012-01", "2012", "new_control_owner", "100", "ACME WEALTH", "", "", "DOE HOLDINGS LLC", "", "1",
            "false", "low", "2012", "late"]])
+    _csv(root / "form_crs" / d / "form_crs.csv.gz",
+         ["crd", "crs_url", "doc_date", "dual_registrant", "services", "account_minimum", "no_minimum",
+          "fee_asset_based", "fee_hourly", "fee_fixed", "fee_commissions", "fee_wrap", "fee_performance",
+          "conflict_proprietary", "conflict_revenue_sharing", "conflict_third_party_payments",
+          "conflict_principal_trading", "disciplinary_history", "fetched"],
+         [["100", "https://reports.adviserinfo.sec.gov/crs/crs_100.pdf", "2026-03-31", "false",
+           "financial planning; portfolio management", "250000", "false", "true", "true", "false", "false",
+           "false", "false", "false", "false", "true", "false", "false", "2026-12-17"]])
     ac = root / "raw" / "adv_current" / d / "100.txt.gz"
     ac.parent.mkdir(parents=True)
     ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"
