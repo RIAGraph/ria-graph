@@ -6,7 +6,7 @@ The one email table, brochure_emails (emails firms print in their own SEC brochu
 --ship-emails, and riagraph/emails.py decides which rows may ship (free-mail, regulators, third parties and opt-outs
 in riagraph/data/email_optout.txt are dropped).
 
-producer_contacts (Florida's published agent contacts) has its own gate, --ship-contacts.
+producer_contacts (agent contacts Florida, Iowa and Nevada publish) has its own gate, --ship-contacts.
 
   riagraph release build [--data data] [--out data/release/<date>] [--ship-emails] [--ship-contacts]
   -> riagraph.duckdb, riagraph.duckdb.gz (what gets uploaded), manifest.json
@@ -380,35 +380,43 @@ TABLES = [
           ["crd", "year", "date", "firm_name", "brochures", "themes"]),
     Table("brochure_switches", "Custodian and tech additions/drops between a firm's consecutive brochure years.",
           "brochures/switches.csv", ["crd", "date", "field", "added", "dropped"]),
-    Table("producers", "Licensed insurance producers (agents) in Florida and Texas, one row per person by NPN "
-          "(national producer number), from the state insurance regulators' daily public files. Florida lists every "
-          "agent licensed there, residents and non-residents, so agents from every state appear. license_states = "
-          "the states of these two files that license the person (FL, TX); fl_residency = resident | nonresident "
-          "in Florida. lines (comma-separated): life, annuity (any life license may sell fixed annuities), "
-          "variable_annuity, health, pc (property and casualty), other (title, credit, travel, preneed ...), "
-          "adjuster; people licensed only as adjusters are left out. licenses lists the state license names. "
-          "city/state: Florida business address, or the Texas address. carriers = number of distinct carriers "
-          "appointing the person (see producer_appointments). crd = the IAPD rep with the same first and last name "
+    Table("producers", "Licensed insurance producers (agents) in Florida, Texas, Iowa and Nevada, one row per person "
+          "by NPN (national producer number), from the state insurance regulators' public files (FL and TX daily, IA "
+          "weekly, NV on request). Florida, Iowa and Nevada list every agent licensed there, residents and "
+          "non-residents, so agents from every state appear. license_states = which of these four states license the "
+          "person (FL, IA, NV, TX); fl_residency = resident | nonresident in Florida. lines (comma-separated): life, "
+          "annuity (any life license may sell fixed annuities), variable_annuity, health, pc (property and casualty), "
+          "other (title, credit, travel, crop, preneed ...), adjuster; people licensed only as adjusters are left "
+          "out. Nevada has no variable annuity line, and Nevada-only agents without a listed qualification get "
+          "other. licenses lists the state license names (FL:..., IA:Life, NV:Health ...). city/state: the address "
+          "of a state where the person is a resident, else the Florida business address, Texas, Iowa, Nevada. "
+          "first_licensed = earliest issue date in any of the four states. carriers = number of distinct carriers "
+          "appointing the person in Florida and Texas (see producer_appointments; Iowa and Nevada publish no "
+          "appointments). crd = the IAPD rep with the same first and last name "
           "in the same state (unique on both sides; crd_match = name_city when a current branch is in the same "
           "city, else name_state): insurance-licensed investment advisers. Estimated from the license mix of matched "
           "agents, name_city links are about 99% right and name_state about 85%.",
           "producers/producers.csv.gz",
           ["npn", "name", "first_name", "last_name", "city", "state", "license_states", "fl_residency", "lines",
            "licenses", "first_licensed", "carriers", "crd", "crd_match"]),
-    Table("producer_appointments", "Active carrier appointments of the producers in Florida and Texas: one row per "
+    Table("producer_appointments", "Active carrier appointments of the producers in Florida and Texas (the only two "
+          "states here that publish them): one row per "
           "person, state and carrier. carrier_code = Florida's own company code (FL) or the NAIC code (TX); "
           "carrier_naic = the NAIC code (Florida rows get it when the carrier name matches a Texas carrier). "
           "lines as in producers; since = earliest appointment date. Adjuster appointments left out.",
           "producers/appointments.csv.gz",
           ["npn", "state", "carrier", "carrier_code", "carrier_naic", "lines", "since"]),
-    Table("producer_contacts", "Business contact details Florida publishes for each producer it licenses (Florida "
-          "Department of Financial Services licensee files; DFS sets no reuse limits): work email, business phone "
-          "and business address. email is blank unless it is on a work domain: free-mail (gmail, yahoo ...) and "
-          "government addresses are never shipped, nor are mailing addresses, and anyone who opted out is left out. "
-          "source_date = the day of the Florida file.",
+    Table("producer_contacts", "Business contact details the state regulators publish for each producer they "
+          "license: Florida (Department of Financial Services licensee files; DFS sets no reuse limits), else Iowa "
+          "(Insurance Division on data.iowa.gov, CC BY 4.0: credit the Iowa Insurance Division), else Nevada "
+          "(Division of Insurance producer lists, public records). source_state says which. Work email, business "
+          "phone and, for Florida, business address (Iowa and Nevada do not say whether the street address is a "
+          "business one, so address1/address2 are blank for them; city/state/zip are kept). email is blank unless "
+          "it is on a work domain: free-mail (gmail, yahoo ...) and government addresses are never shipped, nor are "
+          "mailing addresses, and anyone who opted out is left out. source_date = the day of the state files.",
           "producers/contacts.csv.gz",
-          ["npn", "email", "phone", "address1", "address2", "city", "state", "zip", "source_date"], gated=True,
-          gate="contacts"),
+          ["npn", "email", "phone", "address1", "address2", "city", "state", "zip", "source_date", "source_state"],
+          gated=True, gate="contacts"),
     Table("brochure_emails", "Emails firms publish in their Form ADV Part 2A brochures (public SEC filings), from "
           "the newest brochure that lists each one. kind: person (local part matches a current rep at the firm: "
           "rep_crd, rep_name) | role (info@, compliance@ ...) | other. domain_match = the domain is on the firm's "

@@ -64,9 +64,14 @@
   is named on (`cik` joins `formd_offerings`).
 - `f5500_plans.form` is 5500 or 5500-SF. Small plans (5500-SF) never name an advisor or recordkeeper (no Schedule C);
   `broker_comp > 0` means an insurance broker is paid. Broker names are in `f5500_ins_brokers` (full 5500 only).
-- `producers.npn` (national producer number, text) joins `producer_appointments` and `producer_contacts`. Florida
-  lists agents from every state (non-resident licenses); Texas only adds city/state. `producers.crd` links an agent to
-  `people` (name + state match, unique both sides). Filter lines with `lines like '%annuity%'` etc.
+- `producers.npn` (national producer number, text) joins `producer_appointments` and `producer_contacts`. Florida,
+  Iowa and Nevada list agents from every state (non-resident licenses); Texas only adds city/state. Filter by source
+  with `license_states like '%IA%'`. Appointments exist only for FL and TX, so `carriers = 0` for an IA/NV-only agent
+  means "not published", not "no carriers". Nevada has no variable-annuity line and some NV-only agents have lines
+  `other` (no qualification listed). Iowa data is CC BY 4.0: credit the Iowa Insurance Division when republishing.
+  `producer_contacts.source_state` says which state published the contact (FL first, then IA, then NV).
+  `producers.crd` links an agent to `people` (name + state match, unique both sides). Filter lines with
+  `lines like '%annuity%'` etc.
 - `broker_dealers` is the SEC's active broker-dealer list; `crd` is blank for about a third (not every BD can be
   matched without BrokerCheck); say how it was found (`crd_match`). `ria_crd` set = dual registrant. Which RIAs name a
   BD as an affiliate: `bd_affiliations` (Schedule D 7.A). `firm_lei.method` says whether the firm reported the LEI
@@ -90,7 +95,7 @@
   never add crawl output, enrichment output, or anything that isn't public filing data. The one email table,
   `brochure_emails` (addresses firms print in their own SEC brochures), is gated (`--ship-emails`) and filtered by
   `riagraph/emails.py` (free-mail, regulators, third parties, opt-outs in `riagraph/data/email_optout.txt`).
-  `producer_contacts` (Florida's published work emails, business phones and addresses) is gated the same way; free-mail
+  `producer_contacts` (work emails, business phones and addresses that Florida, Iowa and Nevada publish) is gated the same way; free-mail
   emails and mailing addresses never ship (they stay in `contacts_private.csv.gz`, outside `TABLES`).
 - Enrichment (`riagraph/enrich.py`, `riagraph/providers.py`): output never enters a release. Provider keys come only
   from environment variables on the user's machine, go only in request headers, and never appear in a URL, log,
