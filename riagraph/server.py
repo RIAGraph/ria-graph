@@ -32,7 +32,8 @@ CATALOG = [
     ("ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms "
      "published there.",
      ["brochure_firm_year", "brochure_switches", "brochure_emails"]),
-    ("13F holdings per RIA by quarter, every position with ticker and change since last quarter, ETF families.",
+    ("13F: value, position count and asset mix per RIA per quarter; each position in the latest quarter with ticker "
+     "and change since the previous quarter; ETF families.",
      ["f13_quarters", "f13_positions", "f13_families", "f13_filers"]),
     ("401(k) and other DOL Form 5500 plans: sponsors, assets, advisors and recordkeepers paid, plans won/lost, "
      "insurance brokers paid.",
