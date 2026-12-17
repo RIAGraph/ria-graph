@@ -6,7 +6,7 @@ The one email table, brochure_emails (emails firms print in their own SEC brochu
 --ship-emails, and riagraph/emails.py decides which rows may ship (free-mail, regulators, third parties and opt-outs
 in riagraph/data/email_optout.txt are dropped).
 
-producer_contacts (Florida's published agent contacts) has its own gate, --ship-contacts.
+producer_contacts (agent contacts Florida, Iowa and Nevada publish) has its own gate, --ship-contacts.
 
   riagraph release build [--data data] [--out data/release/<date>] [--ship-emails] [--ship-contacts]
   -> riagraph.duckdb, riagraph.duckdb.gz (what gets uploaded), manifest.json
@@ -65,6 +65,35 @@ TABLES = [
     Table("rep_outside_business", "Outside business activities reps report on IAPD (insurance agency, real estate, "
           "tax prep...), free text, one row per activity; emails and phone numbers removed.",
           "rep_details/outside_business.csv.gz", ["crd", "description"]),
+    Table("firm_disclosures", "Firms whose live Form ADV answers yes to an Item 11 disclosure question, one row per "
+          "firm. Item 11 covers the firm AND its advisory affiliates (officers, employees, related companies), and a "
+          "yes means a Disclosure Reporting Page is on file, not a finding of wrongdoing. true/false per kind: criminal "
+          "(11A-B), regulatory_sec_cftc (11C), regulatory_other (11D: other federal, state or foreign regulator), "
+          "regulatory_sro (11E: FINRA etc.), authorization_revoked (11F), pending_proceeding (11G), civil (11H(1)), "
+          "pending_civil (11H(2)); items = the questions answered yes; as_of = IAPD feed date, filed = ADV filing date. "
+          "drps_* = DRP counts on the firm's last filing in the SEC bulk data (drp_filed, through 2024-12-31; SEC and "
+          "exempt reporting advisers only, blank for others): drps_firm = DRPs naming the firm itself, drps_affiliates "
+          "= affiliates only; by kind drps_criminal/_regulatory/_civil. Details at "
+          "https://adviserinfo.sec.gov/firm/summary/<crd>.", "firm_disclosures/firm_disclosures.csv.gz",
+          ["crd", "as_of", "filed", "criminal", "regulatory_sec_cftc", "regulatory_other", "regulatory_sro",
+           "authorization_revoked", "pending_proceeding", "civil", "pending_civil", "items", "types", "drp_filed",
+           "drps_firm", "drps_affiliates", "drps_criminal", "drps_regulatory", "drps_civil"]),
+    Table("sec_actions", "SEC enforcement releases since 2015, one row per release: kind (litigation = litigation "
+          "release about a federal court case; administrative = administrative proceeding order), release_no (e.g. "
+          "LR-26000, or '34-99999, IA-6500'), date, title (the respondents as the SEC lists them), file_no, "
+          "advisers_act (an IA- release: a proceeding under the Investment Advisers Act), url (the release or order), "
+          "has_text (its text was read for matching: every litigation release; administrative orders only when "
+          "advisers_act or a respondent has a registered firm's exact name). Charges and settlements, often without "
+          "admitting or denying; read the release.", "sec_actions/sec_actions.csv.gz",
+          ["release_no", "date", "kind", "title", "file_no", "advisers_act", "url", "has_text"]),
+    Table("sec_action_matches", "SEC releases in `sec_actions` matched to a firm (firm_crd) or a rep (crd). Matching "
+          "is conservative, so most releases have no match: method crd_in_text = the release gives the CRD number "
+          "next to the registered name; name_state = a respondent has exactly the name of one registered firm (current "
+          "or in Form ADV filings since 2011) and the release names its home state. A match says the release names "
+          "this firm or rep, not what the outcome was. role: respondent = named in the SEC's title of the release "
+          "(the parties charged); mentioned = only in the text with its CRD (e.g. a barred rep's former employer, "
+          "not charged).", "sec_actions/sec_action_matches.csv.gz",
+          ["release_no", "date", "firm_crd", "crd", "method", "role"]),
     Table("events", "Dated changes found in the daily IAPD feeds: new_registration, advisor_move (subject moved from "
           "from_crd to firm_crd), advisor_join, advisor_departure, withdrawal, switch_to_sec, switch_to_state, "
           "era_to_ria, name_change, aum_change (25%+), left_industry. The free release is refreshed monthly.",
@@ -77,9 +106,25 @@ TABLES = [
            "to_firm_size", "repeat"]),
     Table("team_members", "Members of each team in `teams` (crd = the rep, moved = date of their move).",
           "teams/team_members.csv", ["team_id", "crd", "name", "moved"]),
+    Table("branch_teams", "ESTIMATE, not filed data: likely advisor teams inside broker-dealers, wirehouses and "
+          "large RIAs (firms with 50+ current reps). No filing names teams; scripts/branch_teams.py infers them from "
+          "IAPD job history. Reps at the same current firm and branch (city + state) are linked when they moved "
+          "between the same two firms within 31 days (moved_together, per route), or share an uncommon last name "
+          "(surname: family teams); starting at the firm within 31 days of each other (joined_together) only adds "
+          "weight. size 2-15 (bigger groups are branches, not teams, and are left out). branch_reps = current reps "
+          "at that firm and branch. score = sum of link scores; signals = links of each kind inside the team. "
+          "confidence: high (a pair has two signals, e.g. moved together twice) | medium (moved together once, or "
+          "family that joined together); surname-only teams (low) are left out of the release. together_since = when the last member "
+          "started at the firm. Covers IAPD-registered reps only (BD-only reps are not in the feed).",
+          "branch_teams/branch_teams.csv",
+          ["team_id", "firm_crd", "firm_name", "branch_city", "branch_state", "size", "branch_reps", "score",
+           "confidence", "signals", "together_since"]),
+    Table("branch_team_members", "Members of each estimated team in `branch_teams` (crd = the rep, start = when "
+          "they started at the firm, links = how many teammates they are linked to). An estimate, not filed data.",
+          "branch_teams/branch_team_members.csv", ["team_id", "crd", "name", "start", "links"]),
     Table("adv_owners", "Form ADV Schedule A (direct owners, executive officers) and B (indirect owners), one row per "
-          "firm, year and person/entity. year='current' is the live filing. code = ownership band (A <5%, B 5-10%, "
-          "C 10-25%, D 25-50%, E 50-75%, F 75%+).", "adv/owners.csv.gz",
+          "firm, year and person/entity. year='current' is the live filing. code = ownership band (NA <5%, A 5-10%, "
+          "B 10-25%, C 25-50%, D 50-75%, E 75%+; F = general partner, trustee or elected manager, Schedule B).", "adv/owners.csv.gz",
           ["crd", "year", "filed", "schedule", "name", "kind", "title", "entity", "acquired", "code", "control",
            "owner_crd"]),
     Table("adv_owner_changes", "5%+ owners added or removed between a firm's consecutive yearly filings.",
@@ -105,7 +150,8 @@ TABLES = [
           "other businesses (6A), affiliated financial firms (7A), wrap (5I), separately managed account asset mix "
           "in % (5K(1)), flags broker_dealer / bd_affiliate / insurance (1 = yes), bd_reps (5B(2): employees who are "
           "broker-dealer reps) and short search tags (hybrid = broker_dealer, or bd_reps > 0 and the firm advises individuals). "
-          "year='current' is the latest SEC monthly file (SEC-registered firms only).", "adv/items.csv.gz",
+          "year='current' is the firm's live filing: the latest SEC monthly file for SEC-registered firms, the IAPD Form ADV "
+          "PDF (checkboxes read from the page) for state-registered firms; filed = that filing's date.", "adv/items.csv.gz",
           ["crd", "year", "filed", "services", "services_other", "client_types", "compensation", "other_business",
            "affiliations", "broker_dealer", "bd_affiliate", "bd_reps", "insurance", "wrap", "sma_equity_pct",
            "sma_fixed_income_pct", "sma_derivatives_pct", "sma_funds_pct", "sma_private_funds_pct", "sma_cash_pct",
@@ -266,41 +312,111 @@ TABLES = [
            "is_401k", "from", "from_name", "to", "to_name"]),
     Table("f5500_ria_plans", "Per RIA and plan year: plans advised, participants, plan assets ($), plans won/lost.",
           "form5500/ria_plans.csv", ["crd", "year", "plans", "participants", "plan_assets", "plans_won", "plans_lost"]),
+    Table("broker_dealers", "Every active SEC-registered broker-dealer (the SEC's monthly list of active "
+          "broker-dealers): sec_number (8- file number), cik, name, address. crd = its FINRA CRD, found by crd_match: "
+          "adv_related (RIAs list that 8- number with this CRD on Form ADV Schedule D 7.A) | cik (its CIK is on one "
+          "RIA's Form ADV Item 1.D) | name_state (same name and state as one IAPD firm) | formd (same name as a Form D "
+          "selling broker with one CRD); blank when not found. ria_crd = crd when that firm is also a registered "
+          "adviser (dual registrant). affiliated_rias = other RIAs that list it as a related person.",
+          "firm_ids/broker_dealers.csv",
+          ["sec_number", "cik", "name", "street", "street2", "city", "state", "zip", "crd", "crd_match", "ria_crd",
+           "affiliated_rias"]),
+    Table("bd_affiliations", "Broker-dealers each RIA names as related persons on its current Form ADV (Schedule D "
+          "7.A, 8- file numbers only): ria_crd, bd_sec_number, bd_crd, bd_name; bd_active = on the SEC's current "
+          "active list.", "firm_ids/bd_affiliations.csv",
+          ["ria_crd", "bd_sec_number", "bd_crd", "bd_name", "bd_active"]),
+    Table("firm_lei", "Legal Entity Identifier (LEI) per RIA, checked against the GLEIF golden copy (CC0). method: "
+          "adv_1p (the firm's own Form ADV Item 1.P) | name_city (no 1.P: GLEIF has exactly one entity with the same "
+          "legal name in the same city and state, and no other firm matches it). gleif_status = LEI registration "
+          "status (ISSUED, LAPSED ...; a lapsed LEI still identifies the entity), entity_status = ACTIVE | INACTIVE.",
+          "firm_ids/firm_lei.csv",
+          ["crd", "lei", "method", "gleif_name", "gleif_status", "entity_status", "gleif_city", "gleif_state"]),
+    Table("deals", "RIA deals derived from filings (no deal database): one row per target and deal. kind: "
+          "new_control_owner (an entity newly owns 25%+ on Schedule A) | new_parent (the direct owner is unchanged, "
+          "a new 25%+ owner above it on Schedule B: the parent was sold or recapitalized) | succession (Form ADV "
+          "Section 4, 2011-2024) | absorbed (the firm's registration ended and most of its last advisors, 2+, joined "
+          "acquirer_crd: the footprint of a tuck-in, sometimes a team lift-out). date = YYYY-MM when the owner says "
+          "it acquired its stake, else the filing or end date (YYYY-MM-DD). adv_year = the Form ADV year it first "
+          "shows ('current' = since the 2024 filing). acquirer_deals = targets where that acquirer shows up. "
+          "target_aum_m = the target's last reported AUM before the deal ($M, as of aum_as_of). pe_backed = a "
+          "numbered fund or LP fund vehicle among the new owners (heuristic). confidence: high (repeat acquirer, a "
+          "registered firm as buyer, or Section 4) | medium | low (the new owner is named like the firm, e.g. the "
+          "founders' holding company, or its stake predates the previous filing): leave low out unless asked.",
+          "deals/deals.csv",
+          ["date", "year", "kind", "target_crd", "target_name", "target_aum_m", "aum_as_of", "acquirer_name",
+           "acquirer_crd", "acquirer_deals", "pe_backed", "confidence", "adv_year", "evidence"]),
+    Table("form_crs", "Form CRS (client relationship summary, Form ADV Part 3) per adviser, read from the current "
+          "PDF on IAPD (crs_url). Form CRS is an SEC rule for firms with retail clients, so nearly every row is an "
+          "SEC-registered adviser; a missing firm filed none. Parsed from free text, so treat flags as 'the CRS "
+          "says so', with misses possible. doc_date = the date printed on it (YYYY-MM when only month/year); "
+          "dual_registrant = also a broker-dealer; services = semicolon list (brokerage, digital advice, financial "
+          "planning, portfolio management, retirement plan services, third-party managers, wrap program); "
+          "account_minimum = smallest stated account/investment minimum in dollars (0 = none required; empty = not "
+          "stated); no_minimum = some service has none; fee_* = fee types it says clients pay (fee_commissions "
+          "only for firms that act as a broker); conflict_* = conflicts it names; disciplinary_history = its Yes (true) / No "
+          "(false) answer to 'Do you or your financial professionals have legal or disciplinary history?' (true when "
+          "the firm or any professional has one; empty = answer not readable). A Yes is a disclosure, not a finding "
+          "of wrongdoing. fetched = day of the download.",
+          "form_crs/form_crs.csv.gz",
+          ["crd", "crs_url", "doc_date", "dual_registrant", "services", "account_minimum", "no_minimum",
+           "fee_asset_based", "fee_hourly", "fee_fixed", "fee_commissions", "fee_wrap", "fee_performance",
+           "conflict_proprietary", "conflict_revenue_sharing", "conflict_third_party_payments",
+           "conflict_principal_trading", "disciplinary_history", "fetched"]),
     Table("brochure_firm_year", "Fields from Form ADV Part 2A brochures per firm and year: custodians, tech stack, "
           "fee types, account minimum, annuity/alts platforms, succession plan.", "brochures/firm_year.csv.gz",
           ["crd", "year", "date", "firm_name", "brochures", "min_account", "custodians", "tech", "annuity_platforms",
            "alts_platforms", "fee_aum", "fee_flat", "fee_hourly", "fee_only", "commissions", "succession"]),
+    Table("brochure_themes", "Investment themes and services a firm's own Form ADV Part 2A brochure says it offers, "
+          "from its newest brochure year (all that year's brochures): direct indexing, tax-loss harvesting, private "
+          "credit, private equity, real estate investments, alternatives, crypto, esg, annuities, insurance planning, "
+          "estate planning, tax planning, tax preparation, 401(k) consulting, options strategies, separately managed "
+          "accounts, model portfolios, and client niches physicians, athletes, business owners. themes is "
+          "';'-separated. Text-derived (not a Form ADV check box): a theme needs an affirmative sentence with the "
+          "firm as subject; negations, risk disclosures and boilerplate asset lists don't count, so a missing theme "
+          "is not proof the firm doesn't do it. evidence is JSON: theme -> the brochure sentence that triggered it.",
+          "brochure_themes/themes.csv.gz", ["crd", "firm_name", "year", "date", "brochures", "themes", "evidence"]),
+    Table("brochure_themes_year", "brochure_themes per firm and brochure year (2007-today), for when a firm started "
+          "or stopped describing a theme.", "brochure_themes/firm_year.csv.gz",
+          ["crd", "year", "date", "firm_name", "brochures", "themes"]),
     Table("brochure_switches", "Custodian and tech additions/drops between a firm's consecutive brochure years.",
           "brochures/switches.csv", ["crd", "date", "field", "added", "dropped"]),
-    Table("producers", "Licensed insurance producers (agents) in Florida and Texas, one row per person by NPN "
-          "(national producer number), from the state insurance regulators' daily public files. Florida lists every "
-          "agent licensed there, residents and non-residents, so agents from every state appear. license_states = "
-          "the states of these two files that license the person (FL, TX); fl_residency = resident | nonresident "
-          "in Florida. lines (comma-separated): life, annuity (any life license may sell fixed annuities), "
-          "variable_annuity, health, pc (property and casualty), other (title, credit, travel, preneed ...), "
-          "adjuster; people licensed only as adjusters are left out. licenses lists the state license names. "
-          "city/state: Florida business address, or the Texas address. carriers = number of distinct carriers "
-          "appointing the person (see producer_appointments). crd = the IAPD rep with the same first and last name "
+    Table("producers", "Licensed insurance producers (agents) in Florida, Texas, Iowa and Nevada, one row per person "
+          "by NPN (national producer number), from the state insurance regulators' public files (FL and TX daily, IA "
+          "weekly, NV on request). Florida, Iowa and Nevada list every agent licensed there, residents and "
+          "non-residents, so agents from every state appear. license_states = which of these four states license the "
+          "person (FL, IA, NV, TX); fl_residency = resident | nonresident in Florida. lines (comma-separated): life, "
+          "annuity (any life license may sell fixed annuities), variable_annuity, health, pc (property and casualty), "
+          "other (title, credit, travel, crop, preneed ...), adjuster; people licensed only as adjusters are left "
+          "out. Nevada has no variable annuity line, and Nevada-only agents without a listed qualification get "
+          "other. licenses lists the state license names (FL:..., IA:Life, NV:Health ...). city/state: the address "
+          "of a state where the person is a resident, else the Florida business address, Texas, Iowa, Nevada. "
+          "first_licensed = earliest issue date in any of the four states. carriers = number of distinct carriers "
+          "appointing the person in Florida and Texas (see producer_appointments; Iowa and Nevada publish no "
+          "appointments). crd = the IAPD rep with the same first and last name "
           "in the same state (unique on both sides; crd_match = name_city when a current branch is in the same "
           "city, else name_state): insurance-licensed investment advisers. Estimated from the license mix of matched "
           "agents, name_city links are about 99% right and name_state about 85%.",
           "producers/producers.csv.gz",
           ["npn", "name", "first_name", "last_name", "city", "state", "license_states", "fl_residency", "lines",
            "licenses", "first_licensed", "carriers", "crd", "crd_match"]),
-    Table("producer_appointments", "Active carrier appointments of the producers in Florida and Texas: one row per "
+    Table("producer_appointments", "Active carrier appointments of the producers in Florida and Texas (the only two "
+          "states here that publish them): one row per "
           "person, state and carrier. carrier_code = Florida's own company code (FL) or the NAIC code (TX); "
           "carrier_naic = the NAIC code (Florida rows get it when the carrier name matches a Texas carrier). "
           "lines as in producers; since = earliest appointment date. Adjuster appointments left out.",
           "producers/appointments.csv.gz",
           ["npn", "state", "carrier", "carrier_code", "carrier_naic", "lines", "since"]),
-    Table("producer_contacts", "Business contact details Florida publishes for each producer it licenses (Florida "
-          "Department of Financial Services licensee files; DFS sets no reuse limits): work email, business phone "
-          "and business address. email is blank unless it is on a work domain: free-mail (gmail, yahoo ...) and "
-          "government addresses are never shipped, nor are mailing addresses, and anyone who opted out is left out. "
-          "source_date = the day of the Florida file.",
+    Table("producer_contacts", "Business contact details the state regulators publish for each producer they "
+          "license: Florida (Department of Financial Services licensee files; DFS sets no reuse limits), else Iowa "
+          "(Insurance Division on data.iowa.gov, CC BY 4.0: credit the Iowa Insurance Division), else Nevada "
+          "(Division of Insurance producer lists, public records). source_state says which. Work email, business "
+          "phone and, for Florida, business address (Iowa and Nevada do not say whether the street address is a "
+          "business one, so address1/address2 are blank for them; city/state/zip are kept). email is blank unless "
+          "it is on a work domain: free-mail (gmail, yahoo ...) and government addresses are never shipped, nor are "
+          "mailing addresses, and anyone who opted out is left out. source_date = the day of the state files.",
           "producers/contacts.csv.gz",
-          ["npn", "email", "phone", "address1", "address2", "city", "state", "zip", "source_date"], gated=True,
-          gate="contacts"),
+          ["npn", "email", "phone", "address1", "address2", "city", "state", "zip", "source_date", "source_state"],
+          gated=True, gate="contacts"),
     Table("brochure_emails", "Emails firms publish in their Form ADV Part 2A brochures (public SEC filings), from "
           "the newest brochure that lists each one. kind: person (local part matches a current rep at the firm: "
           "rep_crd, rep_name) | role (info@, compliance@ ...) | other. domain_match = the domain is on the firm's "

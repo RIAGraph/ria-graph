@@ -19,8 +19,14 @@ CATALOG = [
     ("Reps (445k): job history, exams, CFP/ChFC/CFA designations, disclosures (customer complaint, "
      "regulatory, criminal...), outside business activities.",
      ["people", "employment", "rep_designations", "rep_disclosures", "rep_outside_business"]),
+    ("Firm regulatory history: Form ADV Item 11 disclosure flags (criminal, regulatory, civil) with DRP counts, and "
+     "SEC enforcement actions since 2015 (litigation releases, administrative proceedings) matched to firms and reps.",
+     ["firm_disclosures", "sec_actions", "sec_action_matches"]),
     ("Advisor moves, new registrations, departures and AUM changes by day; teams that moved together.",
      ["events", "teams", "team_members"]),
+    ("Estimated advisor teams inside broker-dealers, wirehouses and large RIAs (an estimate from job history: "
+     "same branch, moved together, family names).",
+     ["branch_teams", "branch_team_members"]),
     ("Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, "
      "successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, "
      "pension consulting, private funds).",
@@ -29,9 +35,14 @@ CATALOG = [
     ("AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, "
      "per-advisor ratios, industry benchmarks.",
      ["aum_reports", "aum_growth", "aum_nowcast", "aum_ratios", "aum_industry"]),
-    ("ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms "
-     "published there.",
-     ["brochure_firm_year", "brochure_switches", "brochure_emails"]),
+    ("ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; investment themes "
+     "(direct indexing, private credit, crypto, ESG, estate/tax planning, niches...) with the sentence behind each; "
+     "emails firms published there.",
+     ["brochure_firm_year", "brochure_switches", "brochure_themes", "brochure_themes_year", "brochure_emails"]),
+    ("Form CRS (client relationship summary) per retail-facing SEC adviser: services, account minimum, fee types, "
+     "conflicts (proprietary products, revenue sharing, third-party payments, principal trading), its legal or "
+     "disciplinary history yes/no answer, link to the PDF.",
+     ["form_crs"]),
     ("13F: value, position count and asset mix per RIA per quarter; each position in the latest quarter with ticker "
      "and change since the previous quarter; ETF families.",
      ["f13_quarters", "f13_positions", "f13_families", "f13_filers"]),
@@ -47,8 +58,13 @@ CATALOG = [
     ("Private foundations and endowments ($25M+): assets, grants, officers, the investment managers they pay "
      "(matched to RIAs), their Form D filings.",
      ["nonprofits", "nonprofit_officers", "nonprofit_contractors", "nonprofit_formd"]),
-    ("Licensed insurance agents in Florida and Texas (1.1M) and their carrier appointments.",
+    ("Licensed insurance agents in Florida, Texas, Iowa and Nevada (agents from every state via non-resident "
+     "licenses) and their carrier appointments (FL, TX).",
      ["producers", "producer_appointments", "producer_contacts"]),
+    ("Broker-dealers (the SEC's active list) with CRD, dual-registered RIAs and RIA affiliates; LEI per RIA.",
+     ["broker_dealers", "bd_affiliations", "firm_lei"]),
+    ("RIA deals since 2011 (who bought whom): new control owners, parent sales, successions, tuck-ins.",
+     ["deals"]),
 ]
 
 INSTRUCTIONS = """RIAGraph: open data on US registered investment advisers (RIAs), their reps and the market around
@@ -253,11 +269,19 @@ def build_server(hosted=None):
                                                          "'hybrid' (the firm is a broker-dealer, or its "
                                                          "advisors to individuals are also broker-dealer reps), 'affiliated broker-dealer', 'insurance', "
                                                          "'pension consulting', 'performance fee', "
-                                                         "'private funds'.")] = None,
+                                                         "'private funds' (partial match); or a whole brochure theme "
+                                                         "from the firm's own Part 2A text (returned as themes): "
+                                                         "direct indexing, tax-loss harvesting, private credit, "
+                                                         "private equity, real estate investments, alternatives, "
+                                                         "crypto, esg, annuities, insurance planning, estate "
+                                                         "planning, tax planning, tax preparation, 401(k) "
+                                                         "consulting, options strategies, separately managed "
+                                                         "accounts, model portfolios, physicians, athletes, "
+                                                         "business owners.")] = None,
             limit: Annotated[int, Field(description=_LIMIT.format(25, 500))] = 25) -> dict[str, Any]:
         """Find firms by name (partial), state (2 letters), city, kind (sec|state|era), AUM range in $ millions,
-        and Form ADV tag (services, fees, client types, hybrid/insurance/bank and other businesses). Largest
-        first."""
+        and Form ADV tag (services, fees, client types, hybrid/insurance/bank and other businesses) or brochure
+        theme (investment themes and niches from the firm's Part 2A text). Largest first."""
         return run(queries.search_firms, name=name, state=state, city=city, kind=kind, min_aum_m=min_aum_m,
                    max_aum_m=max_aum_m, tag=tag, limit=limit)
 
@@ -267,7 +291,9 @@ def build_server(hosted=None):
         """Everything on one firm by CRD: owners and ownership changes, custodians, private funds, AUM nowcast and
         organic growth, clients and accounts by year with year-over-year change, 13F by quarter, top 13F positions
         (ticker, value, change since last quarter) and counts of new/increased/decreased/closed positions, 401(k)
-        plans, Form ADV services/fees/client types, brochure fields, headcount, teams joined/lost, recent events."""
+        plans, Form ADV services/fees/client types, brochure fields, brochure themes with the sentence behind each,
+        headcount, teams joined/lost, likely teams inside the firm (an estimate), recent events, Form ADV Item 11
+        disclosure flags and DRP counts, SEC enforcement releases that name the firm."""
         return run(queries.firm_profile, crd)
 
     @srv.tool(annotations=ann("Search advisors"))
@@ -288,7 +314,8 @@ def build_server(hosted=None):
     def person_profile(crd: Annotated[str, Field(description="The rep's individual CRD number, as text (from "
                                                              "search_people).")]) -> dict[str, Any]:
         """One rep by CRD: job history, designations, disclosure types (flags; details link), outside business, role
-        and ownership at their firm, teams they moved with, private placements they were paid to sell, events."""
+        and ownership at their firm, teams they moved with, their likely team now (an estimate), private placements
+        they were paid to sell, events, SEC enforcement releases that give the rep's CRD."""
         return run(queries.person_profile, crd)
 
     @srv.tool(annotations=ann("Recent events"))

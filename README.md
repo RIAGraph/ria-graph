@@ -3,7 +3,7 @@
 
 # RIAGraph
 
-Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day, plus the wider market around them: family offices, bank trust departments, foundations and endowments, private placements, small-plan brokers, and 1.1 million licensed insurance agents (Florida and Texas). Connect it to Claude, or any MCP client, by pasting one URL (`https://mcp.riagraph.com/mcp`), then ask in plain English. There's nothing to install and no key. The data comes from free public filings (SEC, FINRA/IAPD, DOL, IRS, FFIEC, state insurance regulators), and the code that builds it is open source.
+Open data on every SEC and state registered investment adviser (RIA): the firms, their advisors, owners, custodians, private funds, 13F holdings and 401(k) plans. It also includes what changed each day, plus the wider market around them: family offices, bank trust departments, foundations and endowments, private placements, small-plan brokers, and 1.2 million licensed insurance agents (Florida, Texas, Iowa and Nevada). Connect it to Claude, or any MCP client, by pasting one URL (`https://mcp.riagraph.com/mcp`), then ask in plain English. There's nothing to install and no key. The data comes from free public filings (SEC, FINRA/IAPD, DOL, IRS, FFIEC, state insurance regulators), and the code that builds it is open source.
 
 It answers questions like:
 - Which advisors changed firms this week, and did they move as a team?
@@ -23,21 +23,26 @@ It answers questions like:
 
 ## What's in it
 
-One monthly release, 50 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
+One monthly release, 62 tables. Ask the connector "what data do you have?" or call `describe_tables` for every table and column.
 
 - Firms: every SEC, state and exempt reporting adviser (44k): name, kind, AUM, staff, office, website.
 - Reps (445k): job history, exams, CFP/ChFC/CFA designations, disclosures (customer complaint, regulatory, criminal...), outside business activities.
+- Firm regulatory history: Form ADV Item 11 disclosure flags (criminal, regulatory, civil) with DRP counts, and SEC enforcement actions since 2015 (litigation releases, administrative proceedings) matched to firms and reps.
 - Advisor moves, new registrations, departures and AUM changes by day; teams that moved together.
+- Estimated advisor teams inside broker-dealers, wirehouses and large RIAs (an estimate from job history: same branch, moved together, family names).
 - Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, pension consulting, private funds).
 - AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, per-advisor ratios, industry benchmarks.
-- ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms published there.
+- ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; investment themes (direct indexing, private credit, crypto, ESG, estate/tax planning, niches...) with the sentence behind each; emails firms published there.
+- Form CRS (client relationship summary) per retail-facing SEC adviser: services, account minimum, fee types, conflicts (proprietary products, revenue sharing, third-party payments, principal trading), its legal or disciplinary history yes/no answer, link to the PDF.
 - 13F: value, position count and asset mix per RIA per quarter; each position in the latest quarter with ticker and change since the previous quarter; ETF families.
 - 401(k) and other DOL Form 5500 plans: sponsors, assets, advisors and recordkeepers paid, plans won/lost, insurance brokers paid.
 - Form D private placements since 2008: offerings, money raised, the RIA running the fund, executives, the brokers and reps paid to sell them.
 - Family offices seen in filings, and their people.
 - Bank trust departments: fiduciary assets per bank per quarter since 2001.
 - Private foundations and endowments ($25M+): assets, grants, officers, the investment managers they pay (matched to RIAs), their Form D filings.
-- Licensed insurance agents in Florida and Texas (1.1M) and their carrier appointments.
+- Licensed insurance agents in Florida, Texas, Iowa and Nevada (agents from every state via non-resident licenses) and their carrier appointments (FL, TX).
+- Broker-dealers (the SEC's active list) with CRD, dual-registered RIAs and RIA affiliates; LEI per RIA.
+- RIA deals since 2011 (who bought whom): new control owners, parent sales, successions, tuck-ins.
 
 ## Use it from an agent (no setup)
 
@@ -74,7 +79,7 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 | Tool | What it does |
 |---|---|
 | `search_firms` | Search by name, state, city, kind (SEC/state/exempt), AUM range and Form ADV tag (e.g. financial planning, hybrid, affiliated broker-dealer, insurance, pension consulting, performance fee) |
-| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, clients and accounts by year, 13F by quarter and top positions with tickers and change since last quarter, 401(k) plans, Form ADV services, fees and client types, brochure fields, teams joined/lost, events |
+| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, clients and accounts by year, 13F by quarter and top positions with tickers and change since last quarter, 401(k) plans, Form ADV services, fees and client types, brochure fields and themes, teams joined/lost, likely teams (estimate), events |
 | `search_people` / `person_profile` | Reps by name, firm, state or designation (CFP, ChFC, CFA...); job history, designations, disclosure types, outside business, role and ownership, team moves, private placements sold |
 | `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |
 | `team_moves` | Teams that moved together, by receiving firm state, AUM, date or one firm (joined/left), with member names |
@@ -135,17 +140,20 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `iapd.py` | Every registered rep's job history (`snapshot`), firm AUM and staff history since 2014 (`firm-history`) | IAPD compilation feeds, SEC monthly RIA files |
 | `events.py` | Daily events: new registrations, withdrawals, advisor moves/joins/departures, SEC↔state switches, name changes, 25%+ AUM changes | IAPD feeds, diffed day over day |
 | `teams.py` | Groups of advisors who moved between the same two firms together | IAPD job history |
+| `branch_teams.py` | ESTIMATED teams inside broker-dealers, wirehouses and large RIAs: reps in the same branch linked by moving together, shared uncommon surnames, joining together (an estimate, not filed data; `validate` checks it against known lift-outs) | IAPD job history (run after `teams.py`) |
 | `rep_details.py` | Each rep's disclosure flags (customer complaint, regulatory, criminal, termination...), designations and outside business activities (emails and phones removed) | IAPD individuals feed |
-| `adv_fetch.py` + `adv_schedules.py` | Owners (Schedules A/B) and ownership changes, officer/owner/advisor roles, custodians (5K3), private funds with auditor/administrator/custodian/prime broker (7B1), wrap programs (5I2), offices (1F), successions; services, client types, fees, other businesses and search tags from Items 5–7 (`adv_items`; SEC-registered firms only) | SEC bulk Form ADV 2011–2024 + each firm's current ADV PDF |
+| `adv_fetch.py` + `adv_schedules.py` | Owners (Schedules A/B) and ownership changes, officer/owner/advisor roles, custodians (5K3), private funds with auditor/administrator/custodian/prime broker (7B1), wrap programs (5I2), offices (1F), successions; services, client types, fees, other businesses and search tags from Items 5–7 (`adv_items`; `adv_state_items.py` reads them from state-registered firms' ADV PDFs) | SEC bulk Form ADV 2011–2024 + each firm's current ADV PDF |
 | `aum_model.py` | AUM nowcast between filings, organic growth (net of market), peer growth percentile, ratios (AUM per advisor, clients per advisor, average account, HNW share) | SEC RIA files, FRED, Ken French data library |
 | `thirteenf.py` | Per RIA per quarter: 13F value, positions, ETF/stock/option mix, top ETF families, new/closed positions; each position in the latest quarter with ticker and change since the previous quarter | SEC Form 13F data sets, SEC fails-to-deliver data (CUSIP to ticker) |
 | `form_d.py` | Private offerings since 2008: issuers, broker-dealers and reps paid to sell them, executives, links to RIAs | SEC Form D data sets |
 | `family_offices.py` | US family offices seen in filings (registered multi-family offices, people and family-named 13F filers, exempt reporting advisers), their Form D vehicles, owners, 13F signers | Form ADV, Form 13F, Form D (run after those) |
 | `banks.py` | Banks and trust companies with trust powers (incl. state trust companies with no Call Report), parent holding company, website, matching RIA; fiduciary assets and accounts per quarter since 2001 | FFIEC Call Reports (Schedule RC-T), FFIEC NIC, FDIC BankFind |
 | `nonprofits.py` | Private foundations and endowed charities ($25M+): assets, endowment, grants, officers and trustees with pay, the investment managers they pay (matched to RIAs), their own 13F filings and Form D offerings | IRS Form 990 / 990-PF e-file XML (TEOS), IRS Business Master File |
-| `producers.py` | Licensed insurance agents in Florida (agents from every state, via non-resident licenses) and Texas: lines (life, annuity, variable annuity, health, P&C), carrier appointments, matching IAPD rep; Florida work emails, business phones and addresses (gated like brochure emails) | Florida DFS licensee bulk downloads, Texas DOI on data.texas.gov |
+| `producers.py` | Licensed insurance agents in Florida, Iowa and Nevada (agents from every state, via non-resident licenses) and Texas: lines (life, annuity, variable annuity, health, P&C), carrier appointments (FL, TX), matching IAPD rep; work emails and business phones the states publish, Florida business addresses (gated like brochure emails) | Florida DFS licensee bulk downloads, Texas DOI on data.texas.gov, Iowa Insurance Division on data.iowa.gov (CC BY 4.0), Nevada Division of Insurance producer lists |
+| `firm_ids.py` | Every active broker-dealer with its CRD (and whether it is also an RIA), broker-dealers each RIA names as affiliates, LEI per RIA (Form ADV 1.P, or a unique GLEIF name + city match) | SEC active broker-dealer list, current Form ADV, GLEIF golden copy (CC0) |
+| `deals.py` | RIA deals: new 25%+ entity owners, parent sales, Section 4 successions, firms whose advisors moved to one acquirer as the registration ended; with target AUM and evidence | Derived from Form ADV owners, IAPD job history, AUM reports |
 | `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them; small plans (5500-SF) with broker fees, TPA and custodian; insurance brokers and commissions (Schedule A) | DOL Form 5500, 5500-SF, Schedules A, C, H |
-| `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
+| `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py`, `brochure_themes.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession; investment themes and client niches (with the triggering sentence) | SEC brochure archive, IAPD |
 | `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
 
 ### Typical order
@@ -155,6 +163,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 .venv/bin/python scripts/iapd.py firm-history            # SEC firm AUM/staff cache
 .venv/bin/python scripts/events.py run                   # first run backfills; then run daily (scripts/events_refresh.sh)
 .venv/bin/python scripts/teams.py build --out data/teams/$(date +%F)
+.venv/bin/python scripts/branch_teams.py build --out data/branch_teams/$(date +%F)   # then: validate --out <same>
 
 # Form ADV: bulk history (two zips, ~3 GB) + current PDFs (~2 h for all ~37k firms, resumable)
 mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
@@ -172,7 +181,7 @@ mkdir -p data/raw/adv_bulk && cd data/raw/adv_bulk && \
 .venv/bin/python scripts/banks.py build --out data/banks/$(date +%F)
 .venv/bin/python scripts/nonprofits.py fetch    # ~30k filings by HTTP range request from the IRS zips; reruns fetch only new ones
 .venv/bin/python scripts/nonprofits.py build --out data/nonprofits/$(date +%F)
-.venv/bin/python scripts/producers.py fetch    # FL + TX daily files, ~1.5 GB raw (kept gzipped, newest two)
+.venv/bin/python scripts/producers.py fetch    # FL + TX daily files, IA + NV lists, ~1.6 GB raw (kept gzipped, newest two)
 .venv/bin/python scripts/producers.py build --out data/producers/$(date +%F)
 .venv/bin/python scripts/form5500.py fetch && .venv/bin/python scripts/form5500.py build
 ```
@@ -244,7 +253,7 @@ Only the tables and columns listed in `riagraph/release.py` (`TABLES`) are shipp
 
 Emails in a release come from two public sources. The first is the addresses firms print in their own Form ADV Part 2A brochures (`scripts/brochure_emails.py`, table `brochure_emails`, with the source brochure and its date). That table ships only with `riagraph release build --ship-emails`. Free-mail, regulator and third-party addresses are left out, and so is anyone on the opt-out list.
 
-`producer_contacts` (work emails, business phones and business addresses that Florida publishes for every agent it licenses, `scripts/producers.py`) has its own gate, `--ship-contacts`, which stays off until the legal review clears regulator-filed emails. Free-mail emails and mailing addresses never ship; the opt-out list applies here too. Anyone can remove their own address by emailing **optout@riagraph.com** from it: it is gone from the hosted service within minutes and from the downloadable data with the next monthly release (how it works: `deploy/README.md`, "Opt-outs"). To keep an address (or a whole domain) out of every future release yourself:
+`producer_contacts` (work emails, business phones and business addresses that Florida, Iowa and Nevada publish for the agents they license, `scripts/producers.py`) has its own gate, `--ship-contacts`, which stays off until the legal review clears regulator-filed emails. Free-mail emails and mailing addresses never ship; the opt-out list applies here too. Anyone can remove their own address by emailing **optout@riagraph.com** from it: it is gone from the hosted service within minutes and from the downloadable data with the next monthly release (how it works: `deploy/README.md`, "Opt-outs"). To keep an address (or a whole domain) out of every future release yourself:
 
 ```sh
 .venv/bin/riagraph release optout someone@firm.com     # or @firm.com; stores only a sha256 hash in riagraph/data/email_optout.txt
@@ -262,5 +271,7 @@ ruff check .
 AGPL-3.0. You can use, change and self-host it. If you run a modified version as a service for others, you must publish your changes under the same license. A hosted version and a commercial license are available from Pythia Digital LLC.
 
 The source data are public records. This project is not affiliated with the SEC, FINRA or the DOL. Check each source's terms before you use the data commercially.
+
+Insurance agent data for Iowa: Iowa Insurance Division, CC BY 4.0 (data.iowa.gov). Broker-dealer and RIA LEIs: GLEIF golden copy, CC0.
 
 **Accuracy.** The data are as filed, and filings can be late or wrong. Some columns are estimates, and say so: `aum_nowcast` is a model, and when IAPD withholds a firm's home-office address, `firms.state` is filled from its other filings (`state_source` tells you which). Nothing here is investment advice or a statement about any firm or person. Found an error? Open an issue.

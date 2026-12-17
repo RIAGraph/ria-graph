@@ -33,11 +33,28 @@ def test_firm_profile(con):
     assert p["aum_nowcast"]["nowcast_m"] == 1700
     assert p["current_people"] == 2
     assert [t["team_id"] for t in p["teams_joined"]] == ["T1"]
+    lt = p["likely_teams"]
+    assert lt["estimate"] and lt["teams"][0]["team_id"] == "100-1" and lt["total"] == 1
+    assert lt["teams"][0]["members"] == "JANE DOE; JOHN ROE"
     assert {e["type"] for e in p["recent_events"]} == {"advisor_move", "aum_change"}
     assert p["services"]["year"] == "current" and p["services"]["bd_affiliate"] == 1
     assert p["services"]["bd_reps"] == 4
     assert "pension consulting" in p["services"]["tags"] and p["services"]["sma_equity_pct"] == 70
     assert queries.firm_profile(con, "nope") == {"error": "no firm with CRD nope"}
+
+
+def test_firm_profile_ids_and_deals(con):
+    p = queries.firm_profile(con, "100")
+    assert p["lei"] == {"lei": "5493002789CX3L0CJP65", "method": "adv_1p", "gleif_status": "ISSUED"}
+    assert p["affiliated_broker_dealers"] == [{"bd_sec_number": "8-70001", "bd_crd": "77",
+                                               "bd_name": "ACME SECURITIES, INC.", "bd_active": True}]
+    assert "broker_dealer" not in p  # ACME is not itself a broker-dealer
+    # deals as buyer, newest first; low-confidence rows (e.g. ACME's own holding company) left out
+    assert [(d["role"], d["target_crd"], d["kind"]) for d in p["deals"]] == [
+        ("acquirer", "200", "new_control_owner"), ("acquirer", "300", "absorbed")]
+    b = queries.firm_profile(con, "200")
+    assert b["broker_dealer"]["sec_number"] == "8-70002" and b["broker_dealer"]["cik"] == "0123"
+    assert [(d["role"], d["acquirer_name"]) for d in b["deals"]] == [("target", "ACME WEALTH")]
 
 
 def test_search_firms_by_tag(con):
@@ -51,6 +68,24 @@ def test_search_firms_by_tag(con):
     assert queries.search_firms(con, tag="nothing like this")["total"] == 0
 
 
+
+def test_search_firms_by_brochure_theme(con):
+    # brochure themes match whole theme names; ADV tags still match by substring; both columns come back
+    r = queries.search_firms(con, tag="Direct Indexing")
+    assert [f["crd"] for f in r["firms"]] == ["100"]
+    assert r["firms"][0]["themes"] == "direct indexing;estate planning"
+    assert "tags" in r["firms"][0]
+    assert queries.search_firms(con, tag="direct")["total"] == 0  # no partial theme matches
+    assert queries.search_firms(con, tag="pension consulting")["total"] == 1  # ADV tag search unchanged
+
+
+def test_firm_profile_brochure_themes(con):
+    p = queries.firm_profile(con, "100")
+    bt = p["brochure_themes"]
+    assert bt["themes"] == ["direct indexing", "estate planning"] and bt["date"] == "2026-03-01"
+    assert bt["evidence"]["direct indexing"] == "We offer direct indexing to taxable clients."
+    assert queries.firm_profile(con, "200")["brochure_themes"]["themes"] == []
+
 def test_people(con):
     r = queries.search_people(con, name="doe")
     assert [(p["crd"], p["current_firms"]) for p in r["people"]] == [("1", "ACME WEALTH")]
@@ -60,6 +95,9 @@ def test_people(con):
     assert [e["firm_crd"] for e in p["employment"]] == ["100", "200"]  # newest first
     assert p["roles"][0]["role"] == "owner"
     assert p["teams"][0]["team_id"] == "T1"
+    assert p["likely_team"]["team_id"] == "100-1" and p["likely_team"]["estimate"]
+    assert [m["crd"] for m in p["likely_team"]["members"]] == ["2"]  # the others, not the person
+    assert "likely_team" not in queries.person_profile(con, "3")
     assert p["private_placements_sold"][0]["issuer"] == "FUND LP"
 
 
@@ -332,3 +370,28 @@ def test_firm_profile_without_new_13f_columns(con):
     # old releases: f13_positions without ticker/status, no aum_reports -> the new keys are simply absent
     p = queries.firm_profile(con, "100")
     assert "top_positions_13f" not in p and "client_history" not in p
+
+
+def test_firm_disclosures_and_sec_actions(con):
+    f = queries.firm_profile(con, "100")
+    d = f["disclosures"]
+    assert d["types"] == ["SEC/CFTC regulatory", "SRO regulatory"] and d["items"] == ["11C(4)", "11E(2)"]
+    assert d["drps_firm"] == 1 and d["drps_affiliates"] == 2 and d["drp_filed"] == "2024-03-15"
+    assert d["details"] == "https://adviserinfo.sec.gov/firm/summary/100"
+    assert [a["release_no"] for a in f["sec_actions"]] == ["34-1, IA-9"]
+    assert f["sec_actions"][0]["url"] == "https://x/ia-9.pdf" and f["sec_actions"][0]["method"] == "name_state"
+    assert f["sec_actions_mentioned"] == 1  # LR-8 names the firm (e.g. a rep's employer) without charging it
+    b = queries.firm_profile(con, "200")
+    assert b["disclosures"] == {} and b["sec_actions"] == [] and b["sec_actions_mentioned"] == 0
+    p = queries.person_profile(con, "2")
+    assert [(a["release_no"], a["method"]) for a in p["sec_actions"]] == [("LR-7", "crd_in_text")]
+    assert queries.person_profile(con, "1")["sec_actions"] == []
+
+
+def test_firm_profile_form_crs(con):
+    crs = queries.firm_profile(con, "100")["form_crs"]
+    assert crs["crs_url"] == "https://reports.adviserinfo.sec.gov/crs/crs_100.pdf"
+    assert crs["disciplinary_history"] is False and crs["account_minimum"] == 250000
+    assert crs["fee_types"] == ["asset-based", "hourly"] and crs["conflicts"] == ["third-party payments"]
+    assert crs["services"] == "financial planning; portfolio management"
+    assert "form_crs" not in queries.firm_profile(con, "200")  # no CRS on file

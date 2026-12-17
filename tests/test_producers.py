@@ -26,6 +26,15 @@ FL_APPT = ["License Number", "Full Name", "First Name", "Middle Name", "Last Nam
            "Mailing Zip"]
 TX_AGENTS = ["NPN", "License number", "Name", "License type", "Qualification", "Issue date", "Expiration date", "City",
              "State", "Postal code", "Province"]
+IA_COLS = ["npn", "last_name", "first_name", "address_line_1", "city", "state", "zip_code", "first_active_date",
+           "expiry_date", "business_phone", "email", "iowa_resident", "loa_has_crop", "loa_has_surety", "loa_has_ah",
+           "loa_has_life", "loa_has_variable", "loa_has_personal_lines", "loa_has_credit", "loa_has_excess",
+           "loa_has_property", "loa_has_casualty", "loa_has_reciprocal", "latitude", "longitude", "physical_location",
+           "address_line_2", "address_line_3"]
+NV_COLS = ["Residency", "License Type", "License Num", "NPN", "Name", "Address", "City", "State", "Zip", "Bus Phone",
+           "Email Address", "Active Status Date", "Issue Date", "Expiration Date"]
+NV_QUAL_COLS = ["Residency", "Qualification", "License", "NPN", "Name", "Phone", "Email", "Original Issue Date",
+                "Expiration  Renewal Date"]
 TX_APPT = ["NAIC ID", "Insurance company name", "Appointment active date", "Appointment type", "Agent NPN",
            "Agent name", "City", "State", "Postal code"]
 
@@ -49,6 +58,20 @@ def fl_appt(npn, code, name, desc, issued):
     return {"NPN Number": w(npn), "Appointing Entity Number": w(code), "Appointing Entity Name": name,
             "Appointment TYCL Desc": desc, "Appointment Status": "ACTIVE",
             "Appointment Issue Date": f"{issued} 12:00:00 AM"}
+
+
+def ia(npn, first, last, resident, loas, first_active, city="DES MOINES", state="IA", email="", phone=""):
+    r = {"npn": npn, "last_name": last, "first_name": first, "address_line_1": "5 ELM ST", "city": city,
+         "state": state, "zip_code": "50309", "first_active_date": first_active, "expiry_date": "2028-01-31",
+         "business_phone": phone, "email": email, "iowa_resident": "Y" if resident else "N"}
+    r.update({c: ("Yes" if c[8:] in loas else "No") for c in IA_COLS if c.startswith("loa_has_")})
+    return r
+
+
+def nv(npn, name, residency, issued, city="LAS VEGAS", state="NV", email="", phone=""):
+    return {"Residency": residency, "License Type": "Resident Producer", "License Num": "1", "NPN": npn,
+            "Name": name, "Address": "1 STRIP APT 4", "City": city, "State": state, "Zip": "89101",
+            "Bus Phone": phone, "Email Address": email, "Issue Date": issued}
 
 
 def write(path, header, rows):
@@ -101,6 +124,26 @@ def raw_tree(data):
          "Appointment type": "Life, Accident, Health and HMO", "Agent NPN": "111"},
         {"NAIC ID": "60488", "Insurance company name": "American General Life Insurance Company",
          "Appointment active date": "08/29/2016", "Appointment type": "Life", "Agent NPN": "666"},
+    ])
+    write(raw / "ia_producers.csv.gz", IA_COLS, [
+        # Jane is licensed in Iowa as a non-resident too
+        ia("111", "JANE", "DOE", False, {"life", "variable"}, "2015-01-01", city="TAMPA", state="FL"),
+        # 777: Iowa-only resident life/health agent with a work email
+        ia("777", "PAT", "IOWA", True, {"life", "ah"}, "2001-06-30", email="Pat@IowaAgency.com", phone="5155550000"),
+        # 778: Iowa crop-only agent: lines other
+        ia("778", "CROP", "GUY", True, {"crop"}, "2020-02-02", city="AMES"),
+    ])
+    write(raw / "nv_producers.csv.gz", NV_COLS, [
+        nv("888", "SAM  Q NEVADA", "resident", "2019-03-04", email="sam@gmail.com", phone=" 702-555-0101"),
+        nv("999", "NED  NOQUAL JR", "nonresident", "2022-05-06", city="BOISE", state="ID", email="ned@nedins.com"),
+        nv("555", "TOM TEX", "nonresident", "2000-01-01", city="AUSTIN", state="TX"),
+    ])
+    write(raw / "nv_quals.csv.gz", NV_QUAL_COLS, [
+        {"Residency": "resident", "Qualification": "Property", "NPN": "888", "Original Issue Date": "3/4/2019"},
+        {"Residency": "resident", "Qualification": "Casualty", "NPN": "888", "Original Issue Date": "3/4/2019"},
+        {"Residency": "resident", "Qualification": "Personal Property Storage", "NPN": "888",
+         "Original Issue Date": "3/4/2019"},
+        {"Residency": "nonresident", "Qualification": "Health", "NPN": "555", "Original Issue Date": "1/1/2000"},
     ])
     # IAPD: Jane Doe has a branch in Tampa; two Tom Texes in Texas -> ambiguous, no link
     iapd = data / "iapd" / "2026-12-04"
@@ -178,9 +221,10 @@ def test_build_merges_states_and_drops_adjusters(tmp_path):
     out = tmp_path / "out"
     summary = producers.build(data, out)
     rows = {r["npn"]: r for r in read_gz(out / "producers.csv.gz")}
-    assert set(rows) == {"111", "222", "444", "555"}  # 333 and 666 are adjusters only
+    assert set(rows) == {"111", "222", "444", "555", "777", "778", "888", "999"}  # 333 and 666: adjusters only
     jane = rows["111"]
-    assert jane["license_states"] == "FL,TX"
+    assert jane["license_states"] == "FL,IA,TX"
+    assert "IA:Life" in jane["licenses"] and "IA:Variable Life and Variable Annuity" in jane["licenses"]
     assert jane["fl_residency"] == "resident"
     assert jane["lines"] == "life,annuity,variable_annuity,health"
     assert jane["first_licensed"] == "2009-02-01"
@@ -188,12 +232,26 @@ def test_build_merges_states_and_drops_adjusters(tmp_path):
     assert jane["carriers"] == "2"  # American General + Aetna (FL and TX Aetna count once)
     assert jane["crd"] == "9001" and jane["crd_match"] == "name_city"
     tom = rows["555"]
-    assert tom["license_states"] == "TX" and tom["lines"] == "life,annuity,pc" and tom["fl_residency"] == ""
+    assert tom["license_states"] == "NV,TX" and tom["lines"] == "life,annuity,health,pc" and tom["fl_residency"] == ""
+    assert tom["first_licensed"] == "2000-01-01"
     assert (tom["city"], tom["state"]) == ("AUSTIN", "TX")
     assert tom["crd"] == ""  # two TOM TEX reps in TX: ambiguous
     assert rows["444"]["crd"] == "9004" and rows["444"]["crd_match"] == "name_state"
     assert rows["222"]["fl_residency"] == "nonresident" and rows["222"]["state"] == "GA"
-    assert summary["producers"] == 4
+    pat = rows["777"]
+    assert (pat["name"], pat["first_name"], pat["last_name"]) == ("PAT IOWA", "PAT", "IOWA")
+    assert pat["license_states"] == "IA" and pat["lines"] == "life,annuity,health"
+    assert (pat["city"], pat["state"], pat["first_licensed"]) == ("DES MOINES", "IA", "2001-06-30")
+    assert rows["778"]["lines"] == "other"
+    sam = rows["888"]
+    assert (sam["name"], sam["first_name"], sam["last_name"]) == ("SAM Q NEVADA", "SAM", "NEVADA")
+    assert sam["license_states"] == "NV" and sam["lines"] == "pc,other"  # property storage is not P&C
+    assert (sam["city"], sam["state"]) == ("LAS VEGAS", "NV")
+    ned = rows["999"]
+    assert ned["last_name"] == "NOQUAL" and ned["lines"] == "other"  # on the NV list, no qualification rows
+    assert (ned["city"], ned["state"]) == ("BOISE", "ID")
+    assert summary["producers"] == 8
+    assert summary["by_source"] == {"FL": 3, "TX": 2, "IA": 3, "NV": 3}
 
 
 def test_appointments_collapse_and_naic(tmp_path):
@@ -222,12 +280,20 @@ def test_contacts_split_work_email_from_private(tmp_path):
     assert pub["111"]["address1"] == "1 MAIN ST" and pub["111"]["zip"] == "33602"
     assert pub["222"]["email"] == ""  # free-mail never in the public contacts file
     assert pub["444"]["email"] == ""  # government address
-    assert "333" not in pub and "555" not in pub  # adjuster; TX publishes no contacts
+    assert "333" not in pub  # adjuster
+    assert pub["111"]["source_state"] == "FL"  # Florida's contact wins when a state repeats the person
+    assert pub["777"] == {"npn": "777", "email": "pat@iowaagency.com", "phone": "5155550000", "address1": "",
+                          "address2": "", "city": "DES MOINES", "state": "IA", "zip": "50309",
+                          "source_date": "2026-12-13", "source_state": "IA"}  # street address is not labeled business
+    assert pub["888"]["email"] == "" and pub["888"]["phone"] == "7025550101" and pub["888"]["source_state"] == "NV"
+    assert pub["999"]["email"] == "ned@nedins.com"
+    assert pub["555"]["source_state"] == "NV"  # TX publishes no contacts; NV does
     header = list(pub["111"])
     assert not any(h.startswith("mail") for h in header)
     priv = {r["npn"]: r for r in read_gz(out / "contacts_private.csv.gz")}
     assert priv["222"]["email"] == "bobroe@yahoo.co.uk"
     assert priv["111"]["mail_address1"] == "PO BOX 9"
+    assert priv["888"]["email"] == "sam@gmail.com" and priv["888"]["mail_address1"] == "1 STRIP APT 4"
 
 
 def test_release_tables_gate_and_policy(tmp_path):
@@ -268,15 +334,93 @@ def test_release_tables_gate_and_policy(tmp_path):
     assert not any(emails.is_free_mail(e.split("@")[1]) for e in emails_shipped)
     assert "111" not in {n for n, _ in got}  # opted out: whole contact row dropped
     assert not any(c.startswith("mail") for c in cols)
+    assert cols[-2:] == ["source_date", "source_state"]
 
 
 def test_build_refuses_a_partial_fetch(tmp_path):
     import pytest
-    data = tmp_path / "data"
-    raw = raw_tree(data)
-    (raw / "tx_appointments.csv.gz").unlink()
-    with pytest.raises(SystemExit, match="tx_appointments"):
-        producers.build(data, tmp_path / "out")
+    for name in ("tx_appointments", "ia_producers", "nv_quals"):
+        data = tmp_path / name
+        raw = raw_tree(data)
+        (raw / f"{name}.csv.gz").unlink()
+        with pytest.raises(SystemExit, match=name):
+            producers.build(data, tmp_path / "out")
+
+
+# ---------- Iowa and Nevada fetch ----------
+
+def test_ia_download_unzips_the_export(tmp_path):
+    import zipfile
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("insurance_producers_licensed_in_iowa_669_rows.csv", "npn,last_name\n1,DOE\n")
+    dest = tmp_path / "ia_producers.csv.gz"
+    producers.ia_download(dest, get=lambda url: io.BytesIO(buf.getvalue()))
+    assert gzip.decompress(dest.read_bytes()).decode() == "npn,last_name\n1,DOE\n"
+    producers.ia_download(dest, get=lambda url: io.BytesIO(b"npn,last_name\n2,ROE\n"))  # plain CSV works too
+    assert gzip.decompress(dest.read_bytes()).decode() == "npn,last_name\n2,ROE\n"
+
+
+def test_nv_list_links_from_the_reports_page():
+    import base64
+    def x01(pid):
+        return base64.urlsafe_b64encode(json.dumps({"P10_ID": pid, "a": "b"}).encode()).decode().rstrip("=")
+    page = (f'<a href="/nv/r/doi/reports-and-lookups/get-reports?request=PLUGIN%3DX&amp;x01={x01("7")}.,dHR&amp;'
+            f'cs=1" class="t">Non Resident Producers</a>'
+            f'<a href="/nv/r/doi/reports-and-lookups/get-reports?request=PLUGIN%3DX&amp;x01={x01("6")}.,dHR&amp;'
+            f'cs=2">Resident Producer List</a>'
+            f'<a href="/nv/r/doi/reports-and-lookups/get-reports?request=PLUGIN%3DX&amp;x01={x01("1")}.,dHR">x</a>')
+    links = producers.nv_list_links(page)
+    assert set(links) == {"resident", "nonresident"}
+    assert links["resident"].startswith("https://di.nv.gov/nv/r/doi/reports-and-lookups/get-reports?")
+    assert "&cs=2" in links["resident"] and "&amp;" not in links["resident"]
+
+
+def test_nv_quals_checks_each_export(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setattr(producers, "NV_QUALS", ["Life", "Title"])
+    state = {}
+
+    def fake(url):
+        if "p23_qual=" in url:
+            state["qual"] = url.split("p23_qual=")[1].split("&")[0].replace("%20", " ")
+            state["type"] = url.split("p23_type=")[1].split("&")[0]
+            return io.BytesIO(b"<html></html>")
+        assert url.endswith("request=CSV")
+        q = state["qual"] if state["qual"] != "Title" or state["type"] == "RPRDCR" else "Life"
+        body = "Qualification,License,NPN,Name\n" + (f"{q},1,{state['type']}1,A B\n" if q != "Title" else "")
+        return io.BytesIO(body.encode("utf-8-sig"))
+    dest = tmp_path / "nv_quals.csv.gz"
+    with pytest.raises(SystemExit, match="Title"):  # the nonresident Title export came back as Life rows
+        producers.nv_quals_download(dest, get=fake)
+    assert not dest.exists()
+
+    def ok(url):
+        if "p23_qual=" in url:
+            return fake(url)
+        return io.BytesIO(f"Qualification,NPN\n{state['qual']},{state['type']}\n".encode())
+    producers.nv_quals_download(dest, get=ok)
+    got = read_gz(dest)
+    assert [(r["Residency"], r["Qualification"], r["NPN"]) for r in got] == [
+        ("resident", "Life", "RPRDCR"), ("resident", "Title", "RPRDCR"), ("nonresident", "Life", "NPRDCR"),
+        ("nonresident", "Title", "NPRDCR")]
+
+
+def test_nv_lists_from_xlsx(tmp_path):
+    import datetime
+
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["License Type", "License Num", "NPN", "Name", "Address", "City", "State", "Zip", "Bus Phone",
+               "Email Address", "Active Status Date", "Issue Date", "Expiration Date"])
+    ws.append(["Resident Producer", "4", "22", "GRACE  WARNER", "1 A ST ", "HENDERSON", "NV", "89012", " 509-675-4793",
+               "g@w.com", datetime.datetime(2026, 6, 30), datetime.datetime(2026, 6, 30), None])
+    buf = io.BytesIO()
+    wb.save(buf)
+    rows = list(producers.nv_xlsx_rows(buf.getvalue(), "resident"))
+    assert rows[0][:5] == ["Residency", "License Type", "License Num", "NPN", "Name"]
+    assert rows[1][0] == "resident" and rows[1][3] == "22" and rows[1][12] == "2026-06-30" and rows[1][13] == ""
 
 
 # ---------- Texas fetch ----------

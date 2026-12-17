@@ -119,6 +119,23 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
            "0"]])
     _csv(root / "teams" / d / "team_members.csv", ["team_id", "crd", "name", "moved"],
          [["T1", "1", "JANE DOE", "2025-06-01"], ["T1", "2", "JOHN ROE", "2025-06-20"]])
+    ev = json.dumps({"direct indexing": "We offer direct indexing to taxable clients.",
+                     "estate planning": "Our planning covers estate planning."})
+    _csv(root / "brochure_themes" / d / "themes.csv.gz",
+         ["crd", "firm_name", "year", "date", "brochures", "themes", "evidence"],
+         [["100", "ACME WEALTH", "2026", "2026-03-01", "1", "direct indexing;estate planning", ev],
+          ["200", "BETA ADVISORS", "2026", "2026-01-01", "2", "", "{}"]])
+    _csv(root / "brochure_themes" / d / "firm_year.csv.gz",
+         ["crd", "year", "date", "firm_name", "brochures", "themes"],
+         [["100", "2024", "2024-03-01", "ACME WEALTH", "1", "estate planning"],
+          ["100", "2026", "2026-03-01", "ACME WEALTH", "1", "direct indexing;estate planning"],
+          ["200", "2026", "2026-01-01", "BETA ADVISORS", "2", ""]])
+    _csv(root / "branch_teams" / d / "branch_teams.csv",
+         ["team_id", "firm_crd", "firm_name", "branch_city", "branch_state", "size", "branch_reps", "score",
+          "confidence", "signals", "together_since"],
+         [["100-1", "100", "ACME WEALTH", "DENVER", "CO", "2", "2", "2", "medium", "moved_together 1", "2025-06-20"]])
+    _csv(root / "branch_teams" / d / "branch_team_members.csv", ["team_id", "crd", "name", "start", "links"],
+         [["100-1", "1", "JANE DOE", "2025-06-01", "1"], ["100-1", "2", "JOHN ROE", "2025-06-20", "1"]])
     _csv(root / "brochure_emails" / d / "emails.csv.gz",
          ["crd", "firm_name", "email", "kind", "rep_crd", "rep_name", "brochure_id", "brochure_date", "source_url"],
          [["100", "ACME WEALTH", e, k, rc, rn, "12", "2026-03-01", "https://x/?BRCHR_VRSN_ID=12"]
@@ -146,6 +163,50 @@ def make_data_root(root: Path, enrich: bool = False) -> Path:
     _csv(rd / "designations.csv.gz", ["crd", "designation"],
          [["1", "Certified Financial Planner"], ["3", "Chartered Financial Analyst"]])
     _csv(rd / "outside_business.csv.gz", ["crd", "description"], [["1", "Licensed insurance agent"]])
+    _csv(root / "firm_disclosures" / d / "firm_disclosures.csv.gz",
+         ["crd", "as_of", "filed", "criminal", "regulatory_sec_cftc", "regulatory_other", "regulatory_sro",
+          "authorization_revoked", "pending_proceeding", "civil", "pending_civil", "items", "types", "drp_filed",
+          "drps_firm", "drps_affiliates", "drps_criminal", "drps_regulatory", "drps_civil"],
+         [["100", d, "2025-03-01", "false", "true", "false", "true", "false", "false", "false", "false",
+           "11C(4); 11E(2)", "SEC/CFTC regulatory; SRO regulatory", "2024-03-15", "1", "2", "0", "3", "0"]])
+    sa = root / "sec_actions" / d
+    _csv(sa / "sec_actions.csv.gz", ["release_no", "date", "kind", "title", "file_no", "advisers_act", "url", "has_text"],
+         [["34-1, IA-9", "2024-05-01", "administrative", "Acme Wealth LLC", "3-1", "true", "https://x/ia-9.pdf", "true"],
+          ["LR-7", "2023-02-01", "litigation", "John Roe", "", "false", "https://x/lr-7", "true"],
+          ["LR-8", "2023-03-01", "litigation", "Someone Else", "", "false", "https://x/lr-8", "true"]])
+    _csv(sa / "sec_action_matches.csv.gz", ["release_no", "date", "firm_crd", "crd", "method", "role"],
+         [["34-1, IA-9", "2024-05-01", "100", "", "name_state", "respondent"],
+          ["LR-7", "2023-02-01", "", "2", "crd_in_text", "respondent"],
+          ["LR-8", "2023-03-01", "100", "", "crd_in_text", "mentioned"]])
+    fid = root / "firm_ids" / d
+    _csv(fid / "broker_dealers.csv",
+         ["sec_number", "cik", "name", "street", "street2", "city", "state", "zip", "crd", "crd_match", "ria_crd",
+          "affiliated_rias"],
+         [["8-70001", "9000", "ACME SECURITIES, INC.", "1 MAIN ST", "", "DENVER", "CO", "80202", "77", "adv_related",
+           "", "1"],
+          ["8-70002", "0123", "BETA ADVISORS", "2 ELM", "", "AUSTIN", "TX", "73301", "200", "name_state", "200", "0"]])
+    _csv(fid / "bd_affiliations.csv", ["ria_crd", "bd_sec_number", "bd_crd", "bd_name", "bd_active"],
+         [["100", "8-70001", "77", "ACME SECURITIES, INC.", "true"]])
+    _csv(fid / "firm_lei.csv",
+         ["crd", "lei", "method", "gleif_name", "gleif_status", "entity_status", "gleif_city", "gleif_state"],
+         [["100", "5493002789CX3L0CJP65", "adv_1p", "ACME WEALTH, LLC", "ISSUED", "ACTIVE", "DENVER", "CO"]])
+    _csv(root / "deals" / d / "deals.csv",
+         ["date", "year", "kind", "target_crd", "target_name", "target_aum_m", "aum_as_of", "acquirer_name",
+          "acquirer_crd", "acquirer_deals", "pe_backed", "confidence", "adv_year", "evidence"],
+         [["2025-06", "2025", "new_control_owner", "200", "BETA ADVISORS", "80", "2024-12", "ACME WEALTH", "100",
+           "3", "false", "high", "current", "Form ADV current vs 2024: new owners ACME WEALTH (Schedule A, 75%+)"],
+          ["2023-11-10", "2023", "absorbed", "300", "GAMMA LLC", "50.5", "2022-12", "ACME WEALTH", "100", "3",
+           "false", "high", "", "Registration ended 2023-11-10; 2 of its last 2 advisors joined ACME WEALTH"],
+          ["2012-01", "2012", "new_control_owner", "100", "ACME WEALTH", "", "", "DOE HOLDINGS LLC", "", "1",
+           "false", "low", "2012", "late"]])
+    _csv(root / "form_crs" / d / "form_crs.csv.gz",
+         ["crd", "crs_url", "doc_date", "dual_registrant", "services", "account_minimum", "no_minimum",
+          "fee_asset_based", "fee_hourly", "fee_fixed", "fee_commissions", "fee_wrap", "fee_performance",
+          "conflict_proprietary", "conflict_revenue_sharing", "conflict_third_party_payments",
+          "conflict_principal_trading", "disciplinary_history", "fetched"],
+         [["100", "https://reports.adviserinfo.sec.gov/crs/crs_100.pdf", "2026-03-31", "false",
+           "financial planning; portfolio management", "250000", "false", "true", "true", "false", "false",
+           "false", "false", "false", "false", "true", "false", "false", "2026-12-17"]])
     ac = root / "raw" / "adv_current" / d / "100.txt.gz"
     ac.parent.mkdir(parents=True)
     ac.write_bytes(gzip.compress(b"Publicly Available Social Media Platform: www.linkedin.com/acme\n"

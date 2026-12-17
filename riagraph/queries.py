@@ -3,6 +3,7 @@
 import csv
 import datetime as dt
 import decimal
+import json
 import re
 from pathlib import Path
 
@@ -159,19 +160,47 @@ def search_firms(con, name=None, state=None, city=None, kind=None, min_aum_m=Non
     if max_aum_m is not None:
         where.append("aum_m <= ?")
         p.append(max_aum_m)
-    tags = _has(con, "adv_items")
+    tags, themes = _has(con, "adv_items"), _has(con, "brochure_themes")
     if tag:
-        if not tags:
+        if not (tags or themes):
             return {"error": "firm tags (adv_items) are not in this release"}
-        where.append("t.tags ilike ?")
-        p.append(f"%{tag.strip()}%")
+        # Form ADV tags match by substring; brochure themes only by whole theme name ('insurance' must not pull in
+        # every firm whose brochure mentions insurance planning)
+        conds = []
+        if tags:
+            conds.append("t.tags ilike ?")
+            p.append(f"%{tag.strip()}%")
+        if themes:
+            conds.append("list_contains(string_split(lower(coalesce(b.themes, '')), ';'), ?)")
+            p.append(tag.strip().lower())
+        where.append(f"({' or '.join(conds)})")
     limit = max(1, min(int(limit), 500))
     w = f"where {' and '.join(where)}" if where else ""
-    src = f"firms left join ({LATEST_TAGS}) t using (crd)" if tags else "firms"
-    cols = "crd, name, kind, aum_m, advisors, staff, city, state, website, last_filed" + (", t.tags" if tags else "")
+    src = "firms"
+    cols = "crd, name, kind, aum_m, advisors, staff, city, state, website, last_filed"
+    if tags:
+        src += f" left join ({LATEST_TAGS}) t using (crd)"
+        cols += ", t.tags"
+    if themes:
+        src += " left join (select crd, themes from brochure_themes) b using (crd)"
+        cols += ", b.themes"
     firms = _rows(con, f"select {cols} from {src} {w} order by aum_m desc nulls last, name limit {limit}", p)
     total = con.execute(f"select count(*) from {src} {w}", p).fetchone()[0]
     return {"as_of": as_of(con), "total": total, "firms": firms}
+
+
+def _sec_actions(con, col, crd):
+    """SEC enforcement releases matched to a firm (col='firm_crd') or rep (col='crd'), newest first."""
+    role = "and m.role = 'respondent'" if _has_cols(con, "sec_action_matches", ["role"]) else ""
+    return _rows(con, f"""select a.date, a.kind, a.release_no, a.title, a.url, m.method from sec_action_matches m
+        join sec_actions a using (release_no) where m.{col} = ? {role} order by a.date desc limit 25""", [crd])
+
+
+def _sec_mentions(con, col, crd):
+    if not _has_cols(con, "sec_action_matches", ["role"]):
+        return 0
+    return con.execute(f"select count(*) from sec_action_matches where {col} = ? and role = 'mentioned'",
+                       [crd]).fetchone()[0]
 
 
 def firm_profile(con, crd):
@@ -203,6 +232,23 @@ def firm_profile(con, crd):
     if _has(con, "adv_successions"):
         out["acquisitions"] = _rows(con, "select year, acquired_firm, acquired_crd from adv_successions where crd = ? "
                                          "order by year desc", [crd])
+    if _has(con, "firm_lei"):
+        lei = _one(con, "select lei, method, gleif_status from firm_lei where crd = ?", [crd])
+        if lei:
+            out["lei"] = lei
+    if _has(con, "broker_dealers"):
+        bd = _one(con, "select sec_number, cik, name, crd_match from broker_dealers where crd = ?", [crd])
+        if bd:
+            out["broker_dealer"] = bd
+    if _has(con, "bd_affiliations"):
+        out["affiliated_broker_dealers"] = _rows(con, "select bd_sec_number, bd_crd, bd_name, bd_active from "
+                                                      "bd_affiliations where ria_crd = ? order by bd_name", [crd])
+    if _has(con, "deals"):
+        out["deals"] = _rows(con, """
+            select case when target_crd = ? then 'target' else 'acquirer' end as role, date, kind, target_crd,
+                   target_name, target_aum_m, acquirer_name, acquirer_crd, confidence, evidence
+            from deals where (target_crd = ? or acquirer_crd = ?) and confidence <> 'low'
+            order by date desc limit 25""", [crd, crd, crd])
     if _has(con, "aum_nowcast"):
         out["aum_nowcast"] = _one(con, "select * exclude (crd, name, state) from aum_nowcast where crd = ?", [crd])
     if _has(con, "aum_ratios"):
@@ -244,6 +290,24 @@ def firm_profile(con, crd):
     if _has(con, "brochure_firm_year"):
         out["brochure"] = _one(con, "select * exclude (crd, firm_name) from brochure_firm_year where crd = ? "
                                     "order by year desc limit 1", [crd])
+    if _has(con, "brochure_themes"):
+        bt = _one(con, "select year, date, themes, evidence from brochure_themes where crd = ?", [crd])
+        if bt:
+            try:
+                ev = json.loads(bt["evidence"] or "{}")
+            except ValueError:
+                ev = {}
+            bt["themes"] = [t for t in (bt["themes"] or "").split(";") if t]
+            bt["evidence"] = {k: v if len(v) <= 300 else v[:297] + "..." for k, v in ev.items()}
+            out["brochure_themes"] = bt
+    if _has(con, "form_crs"):
+        crs = _one(con, "select * exclude (crd) from form_crs where crd = ?", [crd])
+        if crs:
+            fees = [k[4:].replace("_", "-") for k in list(crs) if k.startswith("fee_") and crs.pop(k)]
+            conflicts = [k[9:].replace("_", " ").replace("third party", "third-party") for k in list(crs) if k.startswith("conflict_") and crs.pop(k)]
+            for k in [k for k in crs if k.startswith(("fee_", "conflict_"))]:
+                crs.pop(k)
+            out["form_crs"] = {**crs, "fee_types": fees, "conflicts": conflicts}
     if _has(con, "employment"):
         out["current_people"] = con.execute('select count(distinct crd) from employment where firm_crd = ? and '
                                             '"end" is null', [crd]).fetchone()[0]
@@ -251,6 +315,27 @@ def firm_profile(con, crd):
         out["teams_joined"] = _rows(con, "select * from teams where to_crd = ? order by last_move desc limit 10", [crd])
         out["teams_lost"] = _rows(con, "select * from teams where from_crd = ? order by last_move desc limit 10",
                                   [crd])
+    if _has(con, "firm_disclosures"):
+        d = _one(con, "select * exclude (crd, types, items) , types, items from firm_disclosures where crd = ?", [crd])
+        if d:
+            d["types"] = d["types"].split("; ") if d["types"] else []
+            d["items"] = d["items"].split("; ") if d["items"] else []
+            d["details"] = f"https://adviserinfo.sec.gov/firm/summary/{crd}"
+        out["disclosures"] = d or {}
+    if _has(con, "sec_action_matches") and _has(con, "sec_actions"):
+        out["sec_actions"] = _sec_actions(con, "firm_crd", crd)
+        out["sec_actions_mentioned"] = _sec_mentions(con, "firm_crd", crd)
+    if _has(con, "branch_teams"):
+        total = con.execute("select count(*) from branch_teams where firm_crd = ?", [crd]).fetchone()[0]
+        if total:
+            out["likely_teams"] = {
+                "estimate": True, "total": total,
+                "note": "Estimated from IAPD job history (same branch, moved together, family names), not filed data.",
+                "teams": _rows(con, """select t.team_id, t.branch_city, t.branch_state, t.size, t.confidence, t.signals,
+                                      t.together_since, (select string_agg(m.name, '; ' order by m.start, m.name)
+                                      from branch_team_members m where m.team_id = t.team_id) as members
+                                  from branch_teams t where firm_crd = ?
+                                  order by t.score desc, t.size desc, t.team_id limit 10""", [crd])}
     if _has(con, "events"):
         out["recent_events"] = _rows(con, "select * from events where firm_crd = ? or from_crd = ? or subject_crd = ? "
                                           "order by date desc limit 25", [crd, crd, crd])
@@ -302,6 +387,9 @@ def person_profile(con, crd):
         d = _one(con, "select types from rep_disclosures where crd = ?", [crd])
         out["disclosures"] = d["types"].split("; ") if d and d["types"] else []
         out["disclosure_details"] = f"https://adviserinfo.sec.gov/individual/summary/{crd}"
+    if _has(con, "sec_action_matches") and _has(con, "sec_actions"):
+        out["sec_actions"] = _sec_actions(con, "crd", crd)
+        out["sec_actions_mentioned"] = _sec_mentions(con, "crd", crd)
     if _has(con, "rep_outside_business"):
         out["outside_business"] = [r["description"] for r in _rows(
             con, "select description from rep_outside_business where crd = ?", [crd])]
@@ -311,6 +399,15 @@ def person_profile(con, crd):
     if _has(con, "team_members"):
         out["teams"] = _rows(con, "select t.* from teams t join team_members m using (team_id) where m.crd = ? "
                                   "order by t.last_move desc", [crd])
+    if _has(con, "branch_team_members"):
+        t = _one(con, "select t.* from branch_teams t join branch_team_members m using (team_id) where m.crd = ? "
+                      "order by t.score desc limit 1", [crd])
+        if t:
+            t["estimate"] = True
+            t["note"] = "Estimated from IAPD job history (same branch, moved together, family names), not filed data."
+            t["members"] = _rows(con, "select crd, name, start from branch_team_members where team_id = ? and crd <> ? "
+                                      "order by start, name", [t["team_id"], crd])
+            out["likely_team"] = t
     if _has(con, "formd_recipients"):
         out["private_placements_sold"] = _rows(con, "select filed, issuer, fund_type, bd_name, states from "
                                                     "formd_recipients where rep_crd = ? order by filed desc limit 25",
