@@ -29,9 +29,10 @@ CATALOG = [
     ("AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, "
      "per-advisor ratios, industry benchmarks.",
      ["aum_reports", "aum_growth", "aum_nowcast", "aum_ratios", "aum_industry"]),
-    ("ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms "
-     "published there.",
-     ["brochure_firm_year", "brochure_switches", "brochure_emails"]),
+    ("ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; investment themes "
+     "(direct indexing, private credit, crypto, ESG, estate/tax planning, niches...) with the sentence behind each; "
+     "emails firms published there.",
+     ["brochure_firm_year", "brochure_switches", "brochure_themes", "brochure_themes_year", "brochure_emails"]),
     ("13F: value, position count and asset mix per RIA per quarter; each position in the latest quarter with ticker "
      "and change since the previous quarter; ETF families.",
      ["f13_quarters", "f13_positions", "f13_families", "f13_filers"]),
@@ -253,11 +254,19 @@ def build_server(hosted=None):
                                                          "'hybrid' (the firm is a broker-dealer, or its "
                                                          "advisors to individuals are also broker-dealer reps), 'affiliated broker-dealer', 'insurance', "
                                                          "'pension consulting', 'performance fee', "
-                                                         "'private funds'.")] = None,
+                                                         "'private funds' (partial match); or a whole brochure theme "
+                                                         "from the firm's own Part 2A text (returned as themes): "
+                                                         "direct indexing, tax-loss harvesting, private credit, "
+                                                         "private equity, real estate investments, alternatives, "
+                                                         "crypto, esg, annuities, insurance planning, estate "
+                                                         "planning, tax planning, tax preparation, 401(k) "
+                                                         "consulting, options strategies, separately managed "
+                                                         "accounts, model portfolios, physicians, athletes, "
+                                                         "business owners.")] = None,
             limit: Annotated[int, Field(description=_LIMIT.format(25, 500))] = 25) -> dict[str, Any]:
         """Find firms by name (partial), state (2 letters), city, kind (sec|state|era), AUM range in $ millions,
-        and Form ADV tag (services, fees, client types, hybrid/insurance/bank and other businesses). Largest
-        first."""
+        and Form ADV tag (services, fees, client types, hybrid/insurance/bank and other businesses) or brochure
+        theme (investment themes and niches from the firm's Part 2A text). Largest first."""
         return run(queries.search_firms, name=name, state=state, city=city, kind=kind, min_aum_m=min_aum_m,
                    max_aum_m=max_aum_m, tag=tag, limit=limit)
 
@@ -267,7 +276,8 @@ def build_server(hosted=None):
         """Everything on one firm by CRD: owners and ownership changes, custodians, private funds, AUM nowcast and
         organic growth, clients and accounts by year with year-over-year change, 13F by quarter, top 13F positions
         (ticker, value, change since last quarter) and counts of new/increased/decreased/closed positions, 401(k)
-        plans, Form ADV services/fees/client types, brochure fields, headcount, teams joined/lost, recent events."""
+        plans, Form ADV services/fees/client types, brochure fields, brochure themes with the sentence behind each,
+        headcount, teams joined/lost, recent events."""
         return run(queries.firm_profile, crd)
 
     @srv.tool(annotations=ann("Search advisors"))

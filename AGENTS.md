@@ -13,6 +13,13 @@
   firm. History (SEC bulk 2011-2024) covers SEC-registered firms only. `current` covers SEC firms (SEC monthly file)
   and state-registered firms (their IAPD Form ADV PDF, checkboxes read from the page by `scripts/adv_state_items.py`);
   `filed` is the date of the filing read. A firm whose filing has no Item 5 (state exempt reporting advisers) has no current row.
+- Brochure themes (`brochure_themes`, latest brochure year per firm; `brochure_themes_year` per year) come from the
+  firm's own Part 2A text, not a Form ADV check box. `search_firms(tag=...)` matches them by whole theme name
+  (e.g. `tag="direct indexing"`, `"crypto"`, `"physicians"`) and returns them as `themes`, next to the ADV `tags`:
+  say which one matched. `firm_profile.brochure_themes.evidence` has the sentence behind each theme; quote it when it
+  matters. Tagging is conservative (negations, risk disclosures and boilerplate asset lists don't count), so a
+  missing theme is not proof the firm doesn't offer it. Planning themes (estate, tax, insurance planning) are common
+  because many financial-planning descriptions list them.
 - Reps by designation: `search_people(designation="CFP")` (also ChFC, CFA, PFS, CIC). `person_profile` lists
   designations, disclosure types and outside business. Disclosures are flags only (`rep_disclosures`, from the SEC's
   IAPD feed): give the `disclosure_details` link for specifics, and don't call a flag a finding of wrongdoing (a

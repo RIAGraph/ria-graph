@@ -51,6 +51,24 @@ def test_search_firms_by_tag(con):
     assert queries.search_firms(con, tag="nothing like this")["total"] == 0
 
 
+
+def test_search_firms_by_brochure_theme(con):
+    # brochure themes match whole theme names; ADV tags still match by substring; both columns come back
+    r = queries.search_firms(con, tag="Direct Indexing")
+    assert [f["crd"] for f in r["firms"]] == ["100"]
+    assert r["firms"][0]["themes"] == "direct indexing;estate planning"
+    assert "tags" in r["firms"][0]
+    assert queries.search_firms(con, tag="direct")["total"] == 0  # no partial theme matches
+    assert queries.search_firms(con, tag="pension consulting")["total"] == 1  # ADV tag search unchanged
+
+
+def test_firm_profile_brochure_themes(con):
+    p = queries.firm_profile(con, "100")
+    bt = p["brochure_themes"]
+    assert bt["themes"] == ["direct indexing", "estate planning"] and bt["date"] == "2026-03-01"
+    assert bt["evidence"]["direct indexing"] == "We offer direct indexing to taxable clients."
+    assert queries.firm_profile(con, "200")["brochure_themes"]["themes"] == []
+
 def test_people(con):
     r = queries.search_people(con, name="doe")
     assert [(p["crd"], p["current_firms"]) for p in r["people"]] == [("1", "ACME WEALTH")]

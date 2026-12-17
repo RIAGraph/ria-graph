@@ -271,6 +271,18 @@ TABLES = [
           "fee types, account minimum, annuity/alts platforms, succession plan.", "brochures/firm_year.csv.gz",
           ["crd", "year", "date", "firm_name", "brochures", "min_account", "custodians", "tech", "annuity_platforms",
            "alts_platforms", "fee_aum", "fee_flat", "fee_hourly", "fee_only", "commissions", "succession"]),
+    Table("brochure_themes", "Investment themes and services a firm's own Form ADV Part 2A brochure says it offers, "
+          "from its newest brochure year (all that year's brochures): direct indexing, tax-loss harvesting, private "
+          "credit, private equity, real estate investments, alternatives, crypto, esg, annuities, insurance planning, "
+          "estate planning, tax planning, tax preparation, 401(k) consulting, options strategies, separately managed "
+          "accounts, model portfolios, and client niches physicians, athletes, business owners. themes is "
+          "';'-separated. Text-derived (not a Form ADV check box): a theme needs an affirmative sentence with the "
+          "firm as subject; negations, risk disclosures and boilerplate asset lists don't count, so a missing theme "
+          "is not proof the firm doesn't do it. evidence is JSON: theme -> the brochure sentence that triggered it.",
+          "brochure_themes/themes.csv.gz", ["crd", "firm_name", "year", "date", "brochures", "themes", "evidence"]),
+    Table("brochure_themes_year", "brochure_themes per firm and brochure year (2007-today), for when a firm started "
+          "or stopped describing a theme.", "brochure_themes/firm_year.csv.gz",
+          ["crd", "year", "date", "firm_name", "brochures", "themes"]),
     Table("brochure_switches", "Custodian and tech additions/drops between a firm's consecutive brochure years.",
           "brochures/switches.csv", ["crd", "date", "field", "added", "dropped"]),
     Table("producers", "Licensed insurance producers (agents) in Florida and Texas, one row per person by NPN "

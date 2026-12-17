@@ -30,7 +30,7 @@ One monthly release, 50 tables. Ask the connector "what data do you have?" or ca
 - Advisor moves, new registrations, departures and AUM changes by day; teams that moved together.
 - Form ADV: owners and ownership changes, roles, custodians, private funds, wrap programs, offices, successions, and firm tags from Items 5-7 (services, client types, fees, hybrid/broker-dealer, insurance, pension consulting, private funds).
 - AUM history, clients and accounts by year, organic growth (market taken out), today's AUM nowcast, per-advisor ratios, industry benchmarks.
-- ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; emails firms published there.
+- ADV Part 2A brochures: custodians, tech stack, fee types, minimums by year and switches; investment themes (direct indexing, private credit, crypto, ESG, estate/tax planning, niches...) with the sentence behind each; emails firms published there.
 - 13F: value, position count and asset mix per RIA per quarter; each position in the latest quarter with ticker and change since the previous quarter; ETF families.
 - 401(k) and other DOL Form 5500 plans: sponsors, assets, advisors and recordkeepers paid, plans won/lost, insurance brokers paid.
 - Form D private placements since 2008: offerings, money raised, the RIA running the fund, executives, the brokers and reps paid to sell them.
@@ -74,7 +74,7 @@ From the shell: `uvx --from git+https://github.com/RIAGraph/ria-graph riagraph q
 | Tool | What it does |
 |---|---|
 | `search_firms` | Search by name, state, city, kind (SEC/state/exempt), AUM range and Form ADV tag (e.g. financial planning, hybrid, affiliated broker-dealer, insurance, pension consulting, performance fee) |
-| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, clients and accounts by year, 13F by quarter and top positions with tickers and change since last quarter, 401(k) plans, Form ADV services, fees and client types, brochure fields, teams joined/lost, events |
+| `firm_profile` | One firm: owners and changes, custodians, private funds, AUM nowcast and organic growth, clients and accounts by year, 13F by quarter and top positions with tickers and change since last quarter, 401(k) plans, Form ADV services, fees and client types, brochure fields and themes, teams joined/lost, events |
 | `search_people` / `person_profile` | Reps by name, firm, state or designation (CFP, ChFC, CFA...); job history, designations, disclosure types, outside business, role and ownership, team moves, private placements sold |
 | `recent_events` | Advisor moves, joins, departures, new registrations, withdrawals, AUM changes since a date |
 | `team_moves` | Teams that moved together, by receiving firm state, AUM, date or one firm (joined/left), with member names |
@@ -145,7 +145,7 @@ All output goes to `data/` (gitignored). Stay under the SEC's fair-access limit 
 | `nonprofits.py` | Private foundations and endowed charities ($25M+): assets, endowment, grants, officers and trustees with pay, the investment managers they pay (matched to RIAs), their own 13F filings and Form D offerings | IRS Form 990 / 990-PF e-file XML (TEOS), IRS Business Master File |
 | `producers.py` | Licensed insurance agents in Florida (agents from every state, via non-resident licenses) and Texas: lines (life, annuity, variable annuity, health, P&C), carrier appointments, matching IAPD rep; Florida work emails, business phones and addresses (gated like brochure emails) | Florida DFS licensee bulk downloads, Texas DOI on data.texas.gov |
 | `form5500.py` | 401(k) plans with their advisors and recordkeepers, plus switches between them; small plans (5500-SF) with broker fees, TPA and custodian; insurance brokers and commissions (Schedule A) | DOL Form 5500, 5500-SF, Schedules A, C, H |
-| `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession | SEC brochure archive, IAPD |
+| `brochure_archive.py`, `brochure_current.py`, `brochure_fields.py`, `brochure_themes.py` | Form ADV Part 2 brochure text 2007–today, and fields pulled from it: custodians, tech stack, fees, minimums, annuity platforms, succession; investment themes and client niches (with the triggering sentence) | SEC brochure archive, IAPD |
 | `brochure_emails.py` | Emails firms print in their current brochures, matched to the rep they belong to, with the source brochure and date (release table `brochure_emails`, gated; see "Monthly release") | Current Form ADV Part 2A brochures |
 
 ### Typical order
