@@ -345,7 +345,7 @@ CONFLICTS = [
     ("conflict_proprietary", r"proprietary (?:products?|funds?|investments?|strateg|mutual)|affiliated (?:mutual )?funds|"
                              r"(?:funds?|products?) (?:sponsored|managed|issued|advised) by (?:us|our affiliates?|an "
                              r"affiliate)|our (?:own|affiliated) (?:funds|products)|affiliated (?:products|managers|investment products)|"
-                             r"(?:sponsored|managed|issued|distributed) by (?:companies that are )?(?:our )?affiliates|"
+                             r"(?:sponsored|managed|issued|distributed|provided) by (?:companies that are )?(?:our )?affiliates|"
                              r"in which we or our affiliates have an interest"),
     ("conflict_revenue_sharing", r"revenue[- ]shar"),
     ("conflict_third_party_payments", r"third[- ]party payments?|payments? from (?:third part|product sponsors|fund "
