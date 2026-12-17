@@ -20,6 +20,8 @@ pipeline = [
   "protego",
   "scrapling[fetchers]",
   "certifi",
+  "pypdfium2",
+  "pillow",
 ]
 dev = ["pytest", "ruff>=0.15,<0.16"]
 

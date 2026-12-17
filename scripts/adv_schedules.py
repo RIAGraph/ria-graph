@@ -18,8 +18,9 @@ Outputs (one row per firm and year for history, `year` = "current" for the IAPD 
   successions.csv        Section 4 (bulk only): firms that took over another adviser's business
   items.csv.gz           Items 5D/5E/5G/5I/5K(1)/6A/7A: services, client types, fees, other businesses, affiliations,
                          SMA asset mix and short search tags. `current` comes from the newest SEC monthly
-                         registered-adviser file (data/raw/sec_ria_history/iaMMDDYY.zip; SEC-registered firms only,
-                         because the IAPD text drops checkboxes).
+                         registered-adviser file (data/raw/sec_ria_history/iaMMDDYY.zip; SEC-registered firms only)
+                         plus, for the firms it skips (state-registered), the IAPD PDF read with its checkboxes by
+                         adv_state_items.py (newest data/raw/adv_marked/<date>, or --marked). Newer filing wins.
 """
 import argparse
 import collections
@@ -519,6 +520,16 @@ def monthly_items(zpath):
     return out
 
 
+def merge_current_items(items, extra):
+    """Add `extra` current rows to `items`; for a firm with a current row in both, the newer `filed` wins (tie: items)."""
+    cur = {r["crd"]: r for r in items if r["year"] == "current"}
+    for r in extra:
+        old = cur.get(r["crd"])
+        if old is None or (r["filed"] or "") > (old["filed"] or ""):
+            cur[r["crd"]] = r
+    return [r for r in items if r["year"] != "current"] + list(cur.values())
+
+
 def bulk_tables(picks):
     """Bulk schedule rows for the picked filings -> dict of lists in the same shape as the current-filing outputs."""
     def pick(suffix):
@@ -578,7 +589,7 @@ def current_tables(cur_dir, filed=""):
     return t, n
 
 
-def build(cur_dir, out, with_bulk=True, monthly_dir=None):
+def build(cur_dir, out, with_bulk=True, monthly_dir=None, marked_dir=None):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     cur, n_cur = current_tables(cur_dir, filed=Path(cur_dir).name)
@@ -595,7 +606,15 @@ def build(cur_dir, out, with_bulk=True, monthly_dir=None):
     monthly = latest_monthly(monthly_dir or MONTHLY_DIR)
     if monthly:
         items += monthly_items(monthly)
-    print(f"items rows {len(items):,} (current from {monthly.name if monthly else 'none'})", flush=True)
+    import adv_state_items
+    marked = Path(marked_dir) if marked_dir else adv_state_items.latest_marked()
+    n_marked = 0
+    if marked:
+        extra = adv_state_items.state_items(marked)
+        n_marked = len(extra)
+        items = merge_current_items(items, extra)
+    print(f"items rows {len(items):,} (current from {monthly.name if monthly else 'none'} + "
+          f"{n_marked:,} marked PDFs)", flush=True)
     for k, rows in cur.items():
         tables[k] += rows
     for f in tables["funds"]:
@@ -624,7 +643,8 @@ def build(cur_dir, out, with_bulk=True, monthly_dir=None):
     summary = {"built": date.today().isoformat(), "current_dir": str(cur_dir), "current_filings": n_cur,
                **{k: len(v) for k, v in tables.items()}, "items": len(items),
                "items_current": sum(r["year"] == "current" for r in items),
-               "items_monthly_file": monthly.name if monthly else "", "owner_changes": len(changes), "roles": len(role_rows),
+               "items_monthly_file": monthly.name if monthly else "", "items_marked_dir": str(marked or ""),
+               "items_marked_filings": n_marked, "owner_changes": len(changes), "roles": len(role_rows),
                "roles_by_type": dict(rc), "book_owners": sum(r["book_owner"] for r in role_rows),
                "current_firms_with_owner_rows": len({r["crd"] for r in cur["owners"]})}
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
@@ -640,8 +660,10 @@ def main(argv=None):
     b.add_argument("--out", required=True)
     b.add_argument("--no-bulk", action="store_true")
     b.add_argument("--monthly", help="folder of SEC monthly adviser files (default data/raw/sec_ria_history)")
+    b.add_argument("--marked", help="folder of marked IAPD PDF text from adv_state_items.py (default: newest "
+                                    "data/raw/adv_marked/<date>)")
     a = ap.parse_args(argv)
-    build(a.current, a.out, not a.no_bulk, a.monthly)
+    build(a.current, a.out, not a.no_bulk, a.monthly, a.marked)
 
 
 if __name__ == "__main__":
