@@ -107,7 +107,7 @@ def test_diff_events():
     es = {(e["type"], e["subject_crd"]): e for e in ev.diff_firms(prev, cur, today="2026-12-05")}
     assert set(es) == {("withdrawal", "200"), ("name_change", "100"), ("aum_change", "100"),
                        ("switch_to_sec", "300")}
-    assert es[("aum_change", "100")]["detail"] == "100.0 -> 140.0 ($M, +40%)"
+    assert es[("aum_change", "100")]["detail"] == "100.0 -> 140.0 ($M, +40%), ADV filed 2026-03-01"
     assert es[("name_change", "100")]["detail"] == "ACME -> ACME PARTNERS"
 
 

@@ -10,7 +10,25 @@ from pathlib import Path
 NOTES = ("crd = CRD number (text) of a firm or a rep; firm_crd/from_crd/to_crd are firms, subject_crd is the rep "
          "(or firm) an event is about. Columns ending _m are $ millions, _b $ billions, _k $ thousands; other money "
          "columns are dollars. In adv_* tables year='current' is the live Form ADV filing. Dates are ISO "
-         "(YYYY-MM-DD). Join reps to firms with employment (end empty = current job).")
+         "(YYYY-MM-DD). as_of is the dataset date (when the data was refreshed), not when a fact happened: report "
+         "each fact with its own date (firms.last_filed, aum_reports.as_of/filed, events.date = the day a change "
+         "showed up in the feed, f13 period, adv_* filed).")
+
+# The join paths an agent would otherwise find by trial queries. Every table.column here is checked against the
+# release in tests/test_joins_and_dates.py.
+JOINS = (
+    "Joins (all ids are text): reps: people.crd = employment.crd, employment.firm_crd = firms.crd "
+    '(employment."end" is null = current job). Most firm tables (adv_*, aum_*, f13_quarters, f13_positions, form_crs, '
+    "brochure_*, firm_disclosures, f5500_ria_plans) join on crd = firms.crd; rep tables (rep_*) on crd = people.crd. "
+    "Moves: team_members.team_id = teams.team_id, team_members.crd = people.crd, teams.from_crd/to_crd = firms.crd; "
+    "events.subject_crd is the rep (or the firm, for firm events), events.firm_crd and events.from_crd are firms. "
+    "13F: f13_filers.cik = the SEC filer, f13_filers.crd = firms.crd. Form D: formd_offerings.cik = "
+    "formd_issuer_ria.cik, formd_issuer_ria.ria_crd = firms.crd, formd_people.cik = formd_offerings.cik, "
+    "formd_recipients.offering_id = formd_offerings.offering_id, formd_recipients.rep_crd = people.crd. 401(k): "
+    "f5500_providers.ack_id = f5500_plans.ack_id, f5500_providers.crd = firms.crd. Deals: deals.target_crd / "
+    "deals.acquirer_crd = firms.crd. Other: bank_trust_quarters.rssd = banks_trust.rssd; nonprofit_officers.ein and "
+    "nonprofit_contractors.ein = nonprofits.ein, nonprofit_contractors.crd = firms.crd; "
+    "producer_appointments.npn = producers.npn, producers.crd = people.crd.")
 
 
 def _clean(v):
@@ -64,7 +82,7 @@ def describe_tables(con, table=None):
                            "order by ordinal_position", [t["name"]]).fetchall()
         t["columns"] = ", ".join(f"{c} {_short_type(ty)}" for c, ty in cols)
         tables.append(t)
-    return {"as_of": as_of(con), "notes": NOTES, "tables": tables}
+    return {"as_of": as_of(con), "notes": NOTES + " " + JOINS, "tables": tables}
 
 
 def sql(con, query, limit=200):
@@ -339,6 +357,7 @@ def firm_profile(con, crd):
     if _has(con, "events"):
         out["recent_events"] = _rows(con, "select * from events where firm_crd = ? or from_crd = ? or subject_crd = ? "
                                           "order by date desc limit 25", [crd, crd, crd])
+        _add_aum_filed(con, out["recent_events"])
     return out
 
 
@@ -434,8 +453,30 @@ def recent_events(con, since=None, types=None, state=None, firm_crd=None, limit=
     limit = max(1, min(int(limit), 1000))
     w = " and ".join(where)
     events = _rows(con, f"select * from events where {w} order by date desc, type limit {limit}", p)
+    _add_aum_filed(con, events)
     total = con.execute(f"select count(*) from events where {w}", p).fetchone()[0]
     return {"as_of": as_of(con), "since": since, "total": total, "events": events}
+
+
+def _aum_filed(event_date, last_filed):
+    """The ADV filing behind an aum_change event: the firm's latest filing, unless it came after the event (then a
+    later filing replaced it and the one behind the change is unknown)."""
+    if not last_filed or str(last_filed) > str(event_date):
+        return None
+    return str(last_filed)
+
+
+def _add_aum_filed(con, events):
+    """An aum_change is dated the day it showed up in the feed; give it the date its ADV was filed too, so an
+    annual amendment's AUM is not reported as news."""
+    crds = sorted({e["firm_crd"] for e in events if e.get("type") == "aum_change"})
+    if not crds or not _has(con, "firms"):
+        return
+    filed = dict(con.execute(f"select crd, cast(last_filed as varchar) from firms where crd in "
+                             f"({', '.join('?' * len(crds))})", crds).fetchall())
+    for e in events:
+        if e.get("type") == "aum_change":
+            e["filed"] = _aum_filed(e["date"], filed.get(e["firm_crd"]))
 
 
 def team_moves(con, state=None, min_aum_m=None, since=None, firm_crd=None, direction="joined", limit=50):

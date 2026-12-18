@@ -96,7 +96,9 @@ TABLES = [
           ["release_no", "date", "firm_crd", "crd", "method", "role"]),
     Table("events", "Dated changes found in the daily IAPD feeds: new_registration, advisor_move (subject moved from "
           "from_crd to firm_crd), advisor_join, advisor_departure, withdrawal, switch_to_sec, switch_to_state, "
-          "era_to_ria, name_change, aum_change (25%+), left_industry. The free release is refreshed monthly.",
+          "era_to_ria, name_change, aum_change (25%+), left_industry. date = the day the change showed up in the feed; "
+          "an aum_change's detail ends with the date its Form ADV was filed (since 2026-12). The free release is "
+          "refreshed monthly.",
           "events/events_all.csv.gz",
           ["date", "type", "subject_crd", "subject_name", "firm_crd", "firm_name", "from_crd", "from_name", "city",
            "state", "detail"]),

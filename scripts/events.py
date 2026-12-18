@@ -180,7 +180,7 @@ def diff_firms(prev, cur, today):
             ch = b / a - 1
             if abs(ch) >= AUM_JUMP:
                 out.append(_ev(today, "aum_change", crd, c["name"], crd, c["name"],
-                               detail=f"{round(a, 1)} -> {round(b, 1)} ($M, {ch:+.0%})"))
+                               detail=f"{round(a, 1)} -> {round(b, 1)} ($M, {ch:+.0%}), ADV filed {c['filed']}"))
     return out
 
 

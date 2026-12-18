@@ -45,7 +45,11 @@
   code block, and give the HTML `path`.
 - For contact emails of chosen reps, use `enrich` (CRDs or a SELECT with a `crd` column). Say where each email came
   from (`method`); a `guessed_email` is unverified, so say so. Never present a guess as found.
-- Every answer includes `as_of` (the data date). Report it. The free release is monthly.
+- Every answer includes `as_of`: the dataset date (when the data was refreshed), not when a fact happened. Report it,
+  and give each fact its own date: AUM with `firms.last_filed`, events with `date` (the day the change showed up in
+  the feed), 13F with `period`. `recent_events` adds `filed` (the Form ADV filing date) to each `aum_change`. The free
+  release is monthly.
+- Join paths for `sql` are in `queries.JOINS` (also in the `sql` tool description and `describe_tables` notes).
 - `aum_m` in `firms` is the last filed figure. `aum_nowcast.nowcast_m` is today's estimate.
 - `f13_positions` holds each RIA's latest 13F quarter, with `prev_value`/`prev_shares` from its previous filed quarter
   (`prev_period`) and `status` (judged by shares). `ticker` is blank when unknown: name the holding by issuer + class.
