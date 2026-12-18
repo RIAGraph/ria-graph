@@ -81,7 +81,11 @@ recent_events lists advisor moves, new registrations, AUM changes; team_moves li
 Prefer these tools: they answer in one call. For anything else, call describe_tables once,
 then write DuckDB SQL with the sql tool. When a trend, ranking or comparison would read better as a picture,
 or the user asks for a chart/graph, use the chart tool. For a list to
-load into Clay, Apollo or a spreadsheet, use export_csv. For contact emails of chosen reps, use enrich. Every answer carries as_of (the data date): say it when you report."""
+load into Clay, Apollo or a spreadsheet, use export_csv. For contact emails of chosen reps, use enrich.
+Every answer carries as_of: the dataset date (when the data was last refreshed), not when a fact happened. Report
+each fact with its own date: an AUM figure with the firm's last_filed (or aum_reports.as_of), an event with its date,
+13F holdings with their period. recent_events gives each aum_change the date its Form ADV was filed (filed): an
+annual amendment filed months ago is not news. Say as_of too."""
 
 
 ICON = Icon(src="https://raw.githubusercontent.com/RIAGraph/ria-graph/main/docs/icon.png", mimeType="image/png",
@@ -247,12 +251,12 @@ def build_server(hosted=None):
         answer."""
         return run(queries.describe_tables, table=table)
 
-    @srv.tool(annotations=ann("Run read-only SQL"))
+    @srv.tool(annotations=ann("Run read-only SQL"), description=(
+        "Run one read-only DuckDB SELECT over the tables from describe_tables. Returns up to `limit` rows (max 2000); "
+        "aggregate in SQL rather than pulling raw rows. " + queries.JOINS))
     def sql(query: Annotated[str, Field(description=_SELECT)],
             limit: Annotated[int, Field(description="Most rows to return (default 200, max 2000).")] = 200,
             ) -> dict[str, Any]:
-        """Run one read-only DuckDB SELECT over the tables from describe_tables. Returns up to `limit` rows (max
-        2000); aggregate in SQL rather than pulling raw rows."""
         return run(queries.sql, query, limit)
 
     @srv.tool(annotations=ann("Search firms"))
